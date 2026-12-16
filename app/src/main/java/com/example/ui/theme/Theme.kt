@@ -194,7 +194,7 @@ private val CalculatorShapes =
     extraLarge = RoundedCornerShape(32.dp),
   )
 
-private val ThemeAnimationSpec = tween<Color>(durationMillis = 420, easing = FastOutSlowInEasing)
+private val ThemeAnimationSpec = tween<Color>(durationMillis = 200, easing = FastOutSlowInEasing)
 
 @Composable
 private fun animateThemeColor(target: Color, label: String): Color {
@@ -230,7 +230,7 @@ private fun animatedGlassPalette(
   val glowIntensity by
     animateFloatAsState(
       targetValue = if (highIntensityGlass) 1f else 0f,
-      animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+      animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
       label = "glass_glow_intensity",
     )
 

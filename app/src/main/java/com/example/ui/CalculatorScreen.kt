@@ -590,7 +590,7 @@ fun CalculatorScreen(
 
                   AnimatedContent(
                     targetState = state.mode,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(130)) },
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     label = "calculator_main_pane_wide",
                   ) { currentMode ->
@@ -751,7 +751,7 @@ fun CalculatorScreen(
 
                 AnimatedContent(
                   targetState = state.mode,
-                  transitionSpec = { fadeIn() togetherWith fadeOut() },
+                  transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(130)) },
                   modifier = Modifier.fillMaxWidth().weight(1f),
                   label = "calculator_main_pane_compact",
                 ) { currentMode ->

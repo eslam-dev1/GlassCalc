@@ -195,7 +195,11 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }.stateIn(
       scope = viewModelScope,
       started = SharingStarted.WhileSubscribed(5_000),
-      initialValue = CalculatorUiState(),
+      initialValue =
+        CalculatorUiState(
+          isDarkTheme = CalculatorPreferencesRepository.getCachedThemeMode(application.applicationContext),
+          isHighIntensityGlass = CalculatorPreferencesRepository.getCachedHighIntensity(application.applicationContext),
+        ),
     )
 
   fun onSelectMode(newMode: CalculatorMode) {

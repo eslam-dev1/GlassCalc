@@ -137,11 +137,11 @@ fun rememberVoiceInputController(
             isListening = true
           }
 
-          override fun onRmsChanged(rmsdB: Float) = Unit
+          override fun onRmsChanged(rmsdB: Float) {}
 
-          override fun onBufferReceived(buffer: ByteArray?) = Unit
+          override fun onBufferReceived(buffer: ByteArray?) {}
 
-          override fun onEndOfSpeech() = Unit
+          override fun onEndOfSpeech() {}
 
           override fun onError(error: Int) {
             val wasListening = isListening
@@ -181,7 +181,7 @@ fun rememberVoiceInputController(
             }
           }
 
-          override fun onEvent(eventType: Int, params: Bundle?) = Unit
+          override fun onEvent(eventType: Int, params: Bundle?) {}
         }
       )
     }
@@ -246,7 +246,6 @@ fun rememberVoiceInputController(
       speechRecognizer?.stopListening()
     } catch (_: Exception) {
     }
-    Unit
   }
 
   return remember {

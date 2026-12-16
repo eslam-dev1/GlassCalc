@@ -12,11 +12,15 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import android.content.res.Configuration
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.CalculatorPreferencesRepository
 import com.example.ui.CalculatorScreen
 import com.example.ui.CalculatorViewModel
 import com.example.ui.rememberVoiceInputController
@@ -30,7 +34,21 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     CalculatorHapticManager.init(applicationContext)
     GlassCalcNotificationManager.ensureChannel(applicationContext)
-    enableEdgeToEdge()
+
+    val cachedTheme = CalculatorPreferencesRepository.getCachedThemeMode(applicationContext)
+    val isSystemDark =
+      (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+        Configuration.UI_MODE_NIGHT_YES
+    val initialDark = cachedTheme ?: isSystemDark
+    enableEdgeToEdge(
+      statusBarStyle =
+        if (initialDark) SystemBarStyle.dark(Color.TRANSPARENT)
+        else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+      navigationBarStyle =
+        if (initialDark) SystemBarStyle.dark(Color.TRANSPARENT)
+        else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+    )
+
     setContent {
       val viewModel: CalculatorViewModel = viewModel()
       val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -70,15 +88,19 @@ class MainActivity : ComponentActivity() {
           }
         }
 
+      var lastAppliedDark by remember { mutableStateOf<Boolean?>(initialDark) }
       LaunchedEffect(isDark) {
-        enableEdgeToEdge(
-          statusBarStyle =
-            if (isDark) SystemBarStyle.dark(Color.TRANSPARENT)
-            else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-          navigationBarStyle =
-            if (isDark) SystemBarStyle.dark(Color.TRANSPARENT)
-            else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-        )
+        if (lastAppliedDark != isDark) {
+          lastAppliedDark = isDark
+          enableEdgeToEdge(
+            statusBarStyle =
+              if (isDark) SystemBarStyle.dark(Color.TRANSPARENT)
+              else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle =
+              if (isDark) SystemBarStyle.dark(Color.TRANSPARENT)
+              else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+          )
+        }
       }
 
       GlassCalcTheme(
