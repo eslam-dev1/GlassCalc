@@ -1,0 +1,66 @@
+# GlassCalc Play Data Safety Disclosure:
+# - Free-tier only (no billing/paywall, no ads, no third-party analytics/trackers).
+# - All calculations, history, and settings are stored locally on-device.
+# - Optional HTTPS currency rate lookup falls back cleanly to built-in offline rates.
+name: Android Release AAB
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-release-aab:
+    name: Build Signed Release AAB
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradlew Executable
+        run: chmod +x gradlew
+
+      - name: Decode Release Keystore
+        run: |
+          if [ -z "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+            echo "Error: KEYSTORE_BASE64 secret is missing or empty." >&2
+            exit 1
+          fi
+          printf '%s' "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '\n\r' | base64 -d > "${{ runner.temp }}/release.jks"
+
+      - name: Verify Release Keystore
+        run: |
+          test -s "${{ runner.temp }}/release.jks" || {
+            echo "Error: Decoded keystore missing or empty at ${{ runner.temp }}/release.jks" >&2
+            exit 1
+          }
+
+      - name: Build Signed Release AAB
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          test -s "$KEYSTORE_PATH" || {
+            echo "Error: KEYSTORE_PATH file missing or empty: $KEYSTORE_PATH" >&2
+            exit 1
+          }
+          ./gradlew :app:bundleRelease --no-daemon
+
+      - name: Upload Release AAB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: glasscalc-release-aab
+          path: app/build/outputs/bundle/release/app-release.aab

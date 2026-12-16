@@ -93,25 +93,43 @@ object UnitConverterEngine {
       "cny" to 7.25,
     )
 
+  private val BD_100 = BigDecimal("100")
+  private val BD_1000 = BigDecimal("1000")
+  private val BD_1000000 = BigDecimal("1000000")
+  private val BD_MILE_IN_METERS = BigDecimal("1609.344")
+  private val BD_YARD_IN_METERS = BigDecimal("0.9144")
+  private val BD_FOOT_IN_METERS = BigDecimal("0.3048")
+  private val BD_INCH_IN_METERS = BigDecimal("0.0254")
+  private val BD_LB_IN_GRAMS = BigDecimal("453.59237")
+  private val BD_OZ_IN_GRAMS = BigDecimal("28.349523125")
+  private val MC_10 = MathContext(10, RoundingMode.HALF_UP)
+  private val MC_12 = MathContext(12, RoundingMode.HALF_UP)
+  private val MC_6 = MathContext(6, RoundingMode.HALF_UP)
+
   suspend fun fetchLiveRates(): Map<String, Double> {
     return withContext(Dispatchers.IO) {
+      var connection: HttpURLConnection? = null
       try {
         val url = URL("https://open.er-api.com/v6/latest/USD")
-        val connection = (url.openConnection() as HttpURLConnection).apply {
-          requestMethod = "GET"
-          connectTimeout = 5000
-          readTimeout = 5000
-        }
+        connection =
+          (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 5000
+            readTimeout = 5000
+          }
         if (connection.responseCode == 200) {
-          val reader = BufferedReader(InputStreamReader(connection.inputStream))
-          val responseStr = reader.use { it.readText() }
+          val responseStr =
+            BufferedReader(InputStreamReader(connection.inputStream)).use { it.readText() }
           val json = JSONObject(responseStr)
           val ratesObj = json.optJSONObject("rates") ?: return@withContext defaultRates
-          val map = mutableMapOf<String, Double>()
+          val map = HashMap<String, Double>(ratesObj.length())
           val keys = ratesObj.keys()
           while (keys.hasNext()) {
             val key = keys.next()
-            map[key.lowercase(Locale.US)] = ratesObj.optDouble(key, 1.0)
+            val value = ratesObj.optDouble(key, Double.NaN)
+            if (value.isFinite() && value > 0.0) {
+              map[key.lowercase(Locale.US)] = value
+            }
           }
           if (map.isNotEmpty()) map else defaultRates
         } else {
@@ -119,6 +137,8 @@ object UnitConverterEngine {
         }
       } catch (_: Exception) {
         defaultRates
+      } finally {
+        connection?.disconnect()
       }
     }
   }
@@ -139,7 +159,13 @@ object UnitConverterEngine {
         UnitCategory.LENGTH -> convertLength(bd, fromUnitId, toUnitId)
         UnitCategory.WEIGHT -> convertWeight(bd, fromUnitId, toUnitId)
         UnitCategory.TEMPERATURE -> convertTemperature(bd, fromUnitId, toUnitId)
-        UnitCategory.CURRENCY -> convertCurrency(bd, fromUnitId, toUnitId, liveRates ?: defaultRates)
+        UnitCategory.CURRENCY ->
+          convertCurrency(
+            bd,
+            fromUnitId,
+            toUnitId,
+            if (liveRates.isNullOrEmpty()) defaultRates else liveRates,
+          )
       }
     } catch (_: Exception) {
       "0"
@@ -150,26 +176,26 @@ object UnitConverterEngine {
     val meters =
       when (from) {
         "m" -> value
-        "km" -> value.multiply(BigDecimal("1000"))
-        "cm" -> value.divide(BigDecimal("100"), 12, RoundingMode.HALF_UP)
-        "mm" -> value.divide(BigDecimal("1000"), 12, RoundingMode.HALF_UP)
-        "mi" -> value.multiply(BigDecimal("1609.344"))
-        "yd" -> value.multiply(BigDecimal("0.9144"))
-        "ft" -> value.multiply(BigDecimal("0.3048"))
-        "in" -> value.multiply(BigDecimal("0.0254"))
+        "km" -> value.multiply(BD_1000)
+        "cm" -> value.divide(BD_100, 12, RoundingMode.HALF_UP)
+        "mm" -> value.divide(BD_1000, 12, RoundingMode.HALF_UP)
+        "mi" -> value.multiply(BD_MILE_IN_METERS)
+        "yd" -> value.multiply(BD_YARD_IN_METERS)
+        "ft" -> value.multiply(BD_FOOT_IN_METERS)
+        "in" -> value.multiply(BD_INCH_IN_METERS)
         else -> value
       }
 
     val result =
       when (to) {
         "m" -> meters
-        "km" -> meters.divide(BigDecimal("1000"), 12, RoundingMode.HALF_UP)
-        "cm" -> meters.multiply(BigDecimal("100"))
-        "mm" -> meters.multiply(BigDecimal("1000"))
-        "mi" -> meters.divide(BigDecimal("1609.344"), 12, RoundingMode.HALF_UP)
-        "yd" -> meters.divide(BigDecimal("0.9144"), 12, RoundingMode.HALF_UP)
-        "ft" -> meters.divide(BigDecimal("0.3048"), 12, RoundingMode.HALF_UP)
-        "in" -> meters.divide(BigDecimal("0.0254"), 12, RoundingMode.HALF_UP)
+        "km" -> meters.divide(BD_1000, 12, RoundingMode.HALF_UP)
+        "cm" -> meters.multiply(BD_100)
+        "mm" -> meters.multiply(BD_1000)
+        "mi" -> meters.divide(BD_MILE_IN_METERS, 12, RoundingMode.HALF_UP)
+        "yd" -> meters.divide(BD_YARD_IN_METERS, 12, RoundingMode.HALF_UP)
+        "ft" -> meters.divide(BD_FOOT_IN_METERS, 12, RoundingMode.HALF_UP)
+        "in" -> meters.divide(BD_INCH_IN_METERS, 12, RoundingMode.HALF_UP)
         else -> meters
       }
 
@@ -179,23 +205,23 @@ object UnitConverterEngine {
   private fun convertWeight(value: BigDecimal, from: String, to: String): String {
     val grams =
       when (from) {
-        "kg" -> value.multiply(BigDecimal("1000"))
+        "kg" -> value.multiply(BD_1000)
         "g" -> value
-        "mg" -> value.divide(BigDecimal("1000"), 12, RoundingMode.HALF_UP)
-        "lb" -> value.multiply(BigDecimal("453.59237"))
-        "oz" -> value.multiply(BigDecimal("28.349523125"))
-        "t" -> value.multiply(BigDecimal("1000000"))
+        "mg" -> value.divide(BD_1000, 12, RoundingMode.HALF_UP)
+        "lb" -> value.multiply(BD_LB_IN_GRAMS)
+        "oz" -> value.multiply(BD_OZ_IN_GRAMS)
+        "t" -> value.multiply(BD_1000000)
         else -> value
       }
 
     val result =
       when (to) {
-        "kg" -> grams.divide(BigDecimal("1000"), 12, RoundingMode.HALF_UP)
+        "kg" -> grams.divide(BD_1000, 12, RoundingMode.HALF_UP)
         "g" -> grams
-        "mg" -> grams.multiply(BigDecimal("1000"))
-        "lb" -> grams.divide(BigDecimal("453.59237"), 12, RoundingMode.HALF_UP)
-        "oz" -> grams.divide(BigDecimal("28.349523125"), 12, RoundingMode.HALF_UP)
-        "t" -> grams.divide(BigDecimal("1000000"), 12, RoundingMode.HALF_UP)
+        "mg" -> grams.multiply(BD_1000)
+        "lb" -> grams.divide(BD_LB_IN_GRAMS, 12, RoundingMode.HALF_UP)
+        "oz" -> grams.divide(BD_OZ_IN_GRAMS, 12, RoundingMode.HALF_UP)
+        "t" -> grams.divide(BD_1000000, 12, RoundingMode.HALF_UP)
         else -> grams
       }
 
@@ -220,7 +246,7 @@ object UnitConverterEngine {
         else -> celsius
       }
 
-    return formatResult(BigDecimal(resDbl, MathContext(10, RoundingMode.HALF_UP)))
+    return formatResult(BigDecimal(resDbl, MC_10))
   }
 
   private fun convertCurrency(
@@ -231,9 +257,10 @@ object UnitConverterEngine {
   ): String {
     val fromRate = rates[from.lowercase(Locale.US)] ?: 1.0
     val toRate = rates[to.lowercase(Locale.US)] ?: 1.0
+    if (fromRate <= 0.0) return "0"
 
-    val inUsd = value.divide(BigDecimal(fromRate), 12, RoundingMode.HALF_UP)
-    val result = inUsd.multiply(BigDecimal(toRate), MathContext(12, RoundingMode.HALF_UP))
+    val inUsd = value.divide(BigDecimal.valueOf(fromRate), 12, RoundingMode.HALF_UP)
+    val result = inUsd.multiply(BigDecimal.valueOf(toRate), MC_12)
     return formatResult(result)
   }
 
@@ -242,7 +269,7 @@ object UnitConverterEngine {
     val stripped = value.stripTrailingZeros()
     val absDbl = abs(stripped.toDouble())
     if (absDbl >= 1e12 || (absDbl > 0.0 && absDbl < 1e-6)) {
-      return stripped.round(MathContext(6, RoundingMode.HALF_UP)).toString()
+      return stripped.round(MC_6).toString()
     }
     return stripped.toPlainString()
   }

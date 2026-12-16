@@ -5,10 +5,13 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.calculator.CalculationRecord
+import com.example.util.HapticIntensity
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
@@ -33,14 +36,37 @@ class CalculatorPreferencesRepository(private val context: Context) {
   val isHapticsEnabledFlow: Flow<Boolean> =
     context.calculatorDataStore.data.map { prefs -> prefs[KEY_HAPTICS_ENABLED] ?: true }
 
-  val historyFlow: Flow<List<CalculationRecord>> =
+  val hapticIntensityFlow: Flow<HapticIntensity> =
     context.calculatorDataStore.data.map { prefs ->
-      val raw = prefs[KEY_HISTORY_JSON].orEmpty()
-      parseHistory(raw)
+      HapticIntensity.fromLevel(prefs[KEY_HAPTIC_INTENSITY] ?: HapticIntensity.MEDIUM.level)
     }
 
-  suspend fun setDarkTheme(isDark: Boolean) {
-    context.calculatorDataStore.edit { prefs -> prefs[KEY_DARK_THEME] = isDark }
+  val isNotificationsEnabledFlow: Flow<Boolean> =
+    context.calculatorDataStore.data.map { prefs -> prefs[KEY_NOTIFICATIONS_ENABLED] ?: false }
+
+  val isHighIntensityGlassFlow: Flow<Boolean> =
+    context.calculatorDataStore.data.map { prefs -> prefs[KEY_HIGH_INTENSITY_GLASS] ?: false }
+
+  val historyFlow: Flow<List<CalculationRecord>> =
+    context.calculatorDataStore.data
+      .map { prefs -> prefs[KEY_HISTORY_JSON].orEmpty() }
+      .distinctUntilChanged()
+      .map { raw -> parseHistory(raw) }
+
+  val cachedRatesFlow: Flow<Map<String, Double>> =
+    context.calculatorDataStore.data
+      .map { prefs -> prefs[KEY_RATES_JSON].orEmpty() }
+      .distinctUntilChanged()
+      .map { raw -> parseRates(raw) }
+
+  suspend fun setDarkTheme(isDark: Boolean?) {
+    context.calculatorDataStore.edit { prefs ->
+      if (isDark == null) {
+        prefs.remove(KEY_DARK_THEME)
+      } else {
+        prefs[KEY_DARK_THEME] = isDark
+      }
+    }
   }
 
   suspend fun setScientificMode(enabled: Boolean) {
@@ -57,6 +83,18 @@ class CalculatorPreferencesRepository(private val context: Context) {
 
   suspend fun setHapticsEnabled(enabled: Boolean) {
     context.calculatorDataStore.edit { prefs -> prefs[KEY_HAPTICS_ENABLED] = enabled }
+  }
+
+  suspend fun setHapticIntensity(intensity: HapticIntensity) {
+    context.calculatorDataStore.edit { prefs -> prefs[KEY_HAPTIC_INTENSITY] = intensity.level }
+  }
+
+  suspend fun setNotificationsEnabled(enabled: Boolean) {
+    context.calculatorDataStore.edit { prefs -> prefs[KEY_NOTIFICATIONS_ENABLED] = enabled }
+  }
+
+  suspend fun setHighIntensityGlass(enabled: Boolean) {
+    context.calculatorDataStore.edit { prefs -> prefs[KEY_HIGH_INTENSITY_GLASS] = enabled }
   }
 
   suspend fun addHistoryEntry(record: CalculationRecord) {
@@ -105,6 +143,30 @@ class CalculatorPreferencesRepository(private val context: Context) {
     return root.toString(2)
   }
 
+  suspend fun saveCurrencyRates(rates: Map<String, Double>) {
+    if (rates.isEmpty()) return
+    val json = JSONObject()
+    rates.forEach { (code, rate) -> json.put(code, rate) }
+    context.calculatorDataStore.edit { prefs -> prefs[KEY_RATES_JSON] = json.toString() }
+  }
+
+  private fun parseRates(raw: String): Map<String, Double> {
+    if (raw.isBlank()) return emptyMap()
+    return try {
+      val json = JSONObject(raw)
+      buildMap {
+        val keys = json.keys()
+        while (keys.hasNext()) {
+          val k = keys.next()
+          val v = json.optDouble(k, Double.NaN)
+          if (v.isFinite() && v > 0.0) put(k, v)
+        }
+      }
+    } catch (_: Exception) {
+      emptyMap()
+    }
+  }
+
   private fun parseHistory(json: String): List<CalculationRecord> {
     if (json.isBlank()) return emptyList()
     return try {
@@ -147,7 +209,11 @@ class CalculatorPreferencesRepository(private val context: Context) {
     private val KEY_RAD_MODE = booleanPreferencesKey("rad_mode")
     private val KEY_SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
     private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+    private val KEY_HAPTIC_INTENSITY = intPreferencesKey("haptic_intensity")
+    private val KEY_NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+    private val KEY_HIGH_INTENSITY_GLASS = booleanPreferencesKey("high_intensity_glass")
     private val KEY_HISTORY_JSON = stringPreferencesKey("history_json")
+    private val KEY_RATES_JSON = stringPreferencesKey("currency_rates_json")
     private const val MAX_HISTORY_ITEMS = 50
   }
 }

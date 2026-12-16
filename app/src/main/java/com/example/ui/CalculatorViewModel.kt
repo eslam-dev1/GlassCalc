@@ -13,7 +13,8 @@ import com.example.calculator.SpokenMathParser
 import com.example.calculator.UnitCategory
 import com.example.calculator.UnitConverterEngine
 import com.example.data.CalculatorPreferencesRepository
-import com.example.util.CalculatorSoundManager
+import com.example.util.CalculatorHapticManager
+import com.example.util.HapticIntensity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +38,7 @@ data class CalculatorUiState(
   val angleMode: AngleMode = AngleMode.DEG,
   val isInverseMode: Boolean = false,
   val isHistoryOpen: Boolean = false,
+  val isSettingsOpen: Boolean = false,
   val isProDrawerOpen: Boolean = false,
   val hasUndoSnapshot: Boolean = false,
   val graphFunctions: List<GraphFunctionEntry> = DefaultGraphFunctions,
@@ -48,6 +50,9 @@ data class CalculatorUiState(
   val liveCurrencyRates: Map<String, Double> = emptyMap(),
   val isSoundEnabled: Boolean = true,
   val isHapticsEnabled: Boolean = true,
+  val hapticIntensity: HapticIntensity = HapticIntensity.MEDIUM,
+  val isNotificationsEnabled: Boolean = false,
+  val isHighIntensityGlass: Boolean = false,
 ) {
   val isScientificMode: Boolean
     get() = mode == CalculatorMode.SCIENTIFIC
@@ -74,6 +79,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
   private val engineState = MutableStateFlow(EngineState())
   private val modeState = MutableStateFlow(CalculatorMode.STANDARD)
   private val historyOpenState = MutableStateFlow(false)
+  private val settingsOpenState = MutableStateFlow(false)
   private val proDrawerOpenState = MutableStateFlow(false)
   private val inverseModeState = MutableStateFlow(false)
   private val currentAngleMode = MutableStateFlow(AngleMode.DEG)
@@ -86,6 +92,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
   private val converterToState = MutableStateFlow("km")
   private val converterInputState = MutableStateFlow("1")
   private val liveRatesState = MutableStateFlow<Map<String, Double>>(emptyMap())
+  private var hasFetchedLiveRates = false
 
   init {
     viewModelScope.launch {
@@ -95,8 +102,12 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
       if (savedSci) {
         modeState.value = CalculatorMode.SCIENTIFIC
       }
-      val rates = UnitConverterEngine.fetchLiveRates()
-      liveRatesState.value = rates
+      val cached = repository.cachedRatesFlow.first()
+      if (cached.isNotEmpty()) {
+        liveRatesState.value = cached
+      }
+      val savedIntensity = repository.hapticIntensityFlow.first()
+      CalculatorHapticManager.setIntensity(savedIntensity)
     }
   }
 
@@ -109,6 +120,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
       repository.isRadModeFlow,
       inverseModeState,
       historyOpenState,
+      settingsOpenState,
       proDrawerOpenState,
       lastClearedSnapshot,
       graphFunctionsState,
@@ -120,6 +132,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
       liveRatesState,
       repository.isSoundEnabledFlow,
       repository.isHapticsEnabledFlow,
+      repository.hapticIntensityFlow,
+      repository.isNotificationsEnabledFlow,
+      repository.isHighIntensityGlassFlow,
     ) { values ->
       val eng = values[0] as EngineState
       @Suppress("UNCHECKED_CAST")
@@ -129,23 +144,28 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
       val isRad = values[4] as Boolean
       val invMode = values[5] as Boolean
       val historyOpen = values[6] as Boolean
-      val proOpen = values[7] as Boolean
+      val settingsOpen = values[7] as Boolean
+      val proOpen = values[8] as Boolean
       @Suppress("UNCHECKED_CAST")
-      val undoSnapshot = values[8] as List<CalculationRecord>
+      val undoSnapshot = values[9] as List<CalculationRecord>
       @Suppress("UNCHECKED_CAST")
-      val graphFns = values[9] as List<GraphFunctionEntry>
-      val selectedGraphId = values[10] as String
-      val convCat = values[11] as UnitCategory
-      val convFrom = values[12] as String
-      val convTo = values[13] as String
-      val convInput = values[14] as String
+      val graphFns = values[10] as List<GraphFunctionEntry>
+      val selectedGraphId = values[11] as String
+      val convCat = values[12] as UnitCategory
+      val convFrom = values[13] as String
+      val convTo = values[14] as String
+      val convInput = values[15] as String
       @Suppress("UNCHECKED_CAST")
-      val rates = values[15] as Map<String, Double>
-      val soundEnabled = values[16] as Boolean
-      val hapticsEnabled = values[17] as Boolean
+      val rates = values[16] as Map<String, Double>
+      val soundEnabled = values[17] as Boolean
+      val hapticsEnabled = values[18] as Boolean
+      val hapticIntensity = values[19] as HapticIntensity
+      val notificationsEnabled = values[20] as Boolean
+      val highIntensityGlass = values[21] as Boolean
 
       val angle = if (isRad) AngleMode.RAD else AngleMode.DEG
       currentAngleMode.value = angle
+      CalculatorHapticManager.setIntensity(hapticIntensity)
 
       CalculatorUiState(
         engine = eng,
@@ -155,6 +175,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         angleMode = angle,
         isInverseMode = invMode,
         isHistoryOpen = historyOpen,
+        isSettingsOpen = settingsOpen,
         isProDrawerOpen = proOpen,
         hasUndoSnapshot = undoSnapshot.isNotEmpty(),
         graphFunctions = graphFns,
@@ -166,7 +187,11 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         liveCurrencyRates = rates,
         isSoundEnabled = soundEnabled,
         isHapticsEnabled = hapticsEnabled,
+        hapticIntensity = hapticIntensity,
+        isNotificationsEnabled = notificationsEnabled,
+        isHighIntensityGlass = highIntensityGlass,
       )
+
     }.stateIn(
       scope = viewModelScope,
       started = SharingStarted.WhileSubscribed(5_000),
@@ -177,6 +202,14 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     modeState.value = newMode
     if (newMode != CalculatorMode.GRAPH) {
       viewModelScope.launch { repository.setScientificMode(newMode == CalculatorMode.SCIENTIFIC) }
+    }
+    if (newMode == CalculatorMode.CONVERTER && !hasFetchedLiveRates) {
+      hasFetchedLiveRates = true
+      viewModelScope.launch {
+        val rates = UnitConverterEngine.fetchLiveRates()
+        liveRatesState.value = rates
+        repository.saveCurrencyRates(rates)
+      }
     }
   }
 
@@ -243,32 +276,47 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
   }
 
   fun onTenPower() {
-    engineState.value = engine.onTenPower(engineState.value, currentAngleMode.value)
+    val next = engine.onTenPower(engineState.value, currentAngleMode.value)
+    engineState.value = next
+    if (next.error != null) CalculatorHapticManager.vibrateError(uiState.value.isHapticsEnabled)
   }
 
   fun onExpPower() {
-    engineState.value = engine.onExpPower(engineState.value, currentAngleMode.value)
+    val next = engine.onExpPower(engineState.value, currentAngleMode.value)
+    engineState.value = next
+    if (next.error != null) CalculatorHapticManager.vibrateError(uiState.value.isHapticsEnabled)
   }
 
   fun onFactorial() {
-    engineState.value = engine.onFactorial(engineState.value, currentAngleMode.value)
+    val next = engine.onFactorial(engineState.value, currentAngleMode.value)
+    engineState.value = next
+    if (next.error != null) CalculatorHapticManager.vibrateError(uiState.value.isHapticsEnabled)
   }
 
   fun onSquare() {
-    engineState.value = engine.onSquare(engineState.value, currentAngleMode.value)
+    val next = engine.onSquare(engineState.value, currentAngleMode.value)
+    engineState.value = next
+    if (next.error != null) CalculatorHapticManager.vibrateError(uiState.value.isHapticsEnabled)
   }
 
   fun onSqrt() {
-    engineState.value = engine.onSqrt(engineState.value, currentAngleMode.value)
+    val next = engine.onSqrt(engineState.value, currentAngleMode.value)
+    engineState.value = next
+    if (next.error != null) CalculatorHapticManager.vibrateError(uiState.value.isHapticsEnabled)
   }
 
   fun onReciprocal() {
-    engineState.value = engine.onReciprocal(engineState.value, currentAngleMode.value)
+    val next = engine.onReciprocal(engineState.value, currentAngleMode.value)
+    engineState.value = next
+    if (next.error != null) CalculatorHapticManager.vibrateError(uiState.value.isHapticsEnabled)
   }
 
   fun onEquals() {
     val result = engine.onEquals(engineState.value, System.currentTimeMillis(), currentAngleMode.value)
     engineState.value = result.state
+    if (result.state.error != null) {
+      CalculatorHapticManager.vibrateError(uiState.value.isHapticsEnabled)
+    }
     result.completedRecord?.let { record ->
       viewModelScope.launch { repository.addHistoryEntry(record) }
     }
@@ -352,18 +400,16 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     historyOpenState.value = open
   }
 
-  fun toggleProDrawer() {
-    proDrawerOpenState.value = !proDrawerOpenState.value
+  fun setSettingsOpen(open: Boolean) {
+    settingsOpenState.value = open
   }
 
-  fun buildShareableEquation(): String {
-    val eng = engineState.value
-    val expr = eng.expression.trim().removeSuffix("=").trim()
-    return if (expr.isNotEmpty() && expr != eng.activeValue) {
-      "$expr = ${eng.activeValue}"
-    } else {
-      eng.activeValue
-    }
+  fun setThemeMode(isDark: Boolean?) {
+    viewModelScope.launch { repository.setDarkTheme(isDark) }
+  }
+
+  fun toggleProDrawer() {
+    proDrawerOpenState.value = !proDrawerOpenState.value
   }
 
   fun onSelectConverterCategory(category: UnitCategory) {
@@ -396,6 +442,20 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
   fun onToggleHaptics() {
     val next = !uiState.value.isHapticsEnabled
     viewModelScope.launch { repository.setHapticsEnabled(next) }
+  }
+
+  fun setHapticIntensity(intensity: HapticIntensity) {
+    CalculatorHapticManager.setIntensity(intensity)
+    viewModelScope.launch { repository.setHapticIntensity(intensity) }
+  }
+
+  fun setNotificationsEnabled(enabled: Boolean) {
+    viewModelScope.launch { repository.setNotificationsEnabled(enabled) }
+  }
+
+  fun onToggleHighIntensityGlass() {
+    val next = !uiState.value.isHighIntensityGlass
+    viewModelScope.launch { repository.setHighIntensityGlass(next) }
   }
 
   fun exportHistoryJson(): String {

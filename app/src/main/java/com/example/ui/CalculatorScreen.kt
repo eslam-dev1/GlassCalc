@@ -5,9 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -25,8 +23,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,21 +30,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Calculate
@@ -60,8 +61,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Transform
 import androidx.compose.material.icons.rounded.Tune
@@ -73,6 +73,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -81,6 +82,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -114,7 +116,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -132,12 +133,22 @@ import com.example.ui.theme.LocalGlassPalette
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.androidBackdropBlur
 import com.example.ui.theme.glassSurface
+import com.example.ui.theme.rememberPressFeedback
 import com.example.util.CalculatorHapticManager
 import com.example.util.CalculatorSoundManager
+import com.example.util.HapticIntensity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val LocalSoundFeedback = compositionLocalOf { {} }
+private class SoundFeedback(
+  val playKey: () -> Unit,
+  val playOperator: () -> Unit,
+  val playEquals: () -> Unit,
+  val playBackspace: () -> Unit,
+)
+
+private val LocalSoundFeedback =
+  compositionLocalOf { SoundFeedback({}, {}, {}, {}) }
 
 private class TactileFeedback(
   val vibrateKey: () -> Unit,
@@ -202,7 +213,6 @@ fun CalculatorScreen(
   onUndoClearHistory: () -> Unit,
   onDismissUndo: () -> Unit,
   onExportHistoryJson: () -> Unit,
-  buildShareableEquation: () -> String,
   onSelectConverterCategory: (UnitCategory) -> Unit,
   onSelectConverterFromUnit: (String) -> Unit,
   onSelectConverterToUnit: (String) -> Unit,
@@ -210,6 +220,12 @@ fun CalculatorScreen(
   onSwapConverterUnits: () -> Unit,
   onToggleSound: () -> Unit,
   onToggleHaptics: () -> Unit,
+  onSelectHapticIntensity: (HapticIntensity) -> Unit = {},
+  onSetNotificationsEnabled: (Boolean) -> Unit,
+  onOpenSettings: () -> Unit,
+  onCloseSettings: () -> Unit,
+  onSelectTheme: (Boolean?) -> Unit,
+  onToggleHighIntensityGlass: () -> Unit = {},
 ) {
   val glass = LocalGlassPalette.current
   val clipboardManager = LocalClipboardManager.current
@@ -237,7 +253,11 @@ fun CalculatorScreen(
 
   val copyText: (String, String) -> Unit = { value, label ->
     clipboardManager.setText(AnnotatedString(value))
-    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    if (state.isHapticsEnabled) {
+      CalculatorHapticManager.vibrateLongPress(true)
+      haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+    CalculatorSoundManager.playClick(state.isSoundEnabled)
     copiedFeedbackText = label
   }
 
@@ -259,32 +279,59 @@ fun CalculatorScreen(
     Unit
   }
 
-  BackHandler(enabled = state.isHistoryOpen || state.isGraphMode || state.isConverterMode) {
+  BackHandler(enabled = state.isHistoryOpen || state.isSettingsOpen || state.isGraphMode || state.isConverterMode) {
     if (state.isHistoryOpen) {
       onCloseHistory()
+    } else if (state.isSettingsOpen) {
+      onCloseSettings()
     } else if (state.isGraphMode || state.isConverterMode) {
       onSelectMode(CalculatorMode.STANDARD)
     }
   }
 
-  val modalBlurRadius by
-    animateDpAsState(
-      targetValue = if (state.isHistoryOpen) 14.dp else 0.dp,
-      animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-      label = "modal_backdrop_blur",
-    )
+  val isModalOpen = state.isHistoryOpen || state.isSettingsOpen
 
-  val soundFeedback = {
-    CalculatorSoundManager.playClick(state.isSoundEnabled)
-  }
+  val soundFeedback =
+    remember(state.isSoundEnabled) {
+      SoundFeedback(
+        playKey = { CalculatorSoundManager.playClick(state.isSoundEnabled) },
+        playOperator = { CalculatorSoundManager.playOperator(state.isSoundEnabled) },
+        playEquals = { CalculatorSoundManager.playEquals(state.isSoundEnabled) },
+        playBackspace = { CalculatorSoundManager.playBackspace(state.isSoundEnabled) },
+      )
+    }
 
   val tactileFeedback =
-    remember(state.isHapticsEnabled) {
+    remember(state.isHapticsEnabled, state.hapticIntensity, haptics) {
       TactileFeedback(
-        vibrateKey = { CalculatorHapticManager.vibrateKey(state.isHapticsEnabled) },
-        vibrateEquals = { CalculatorHapticManager.vibrateEquals(state.isHapticsEnabled) },
-        vibrateBackspace = { CalculatorHapticManager.vibrateBackspace(state.isHapticsEnabled) },
-        vibrateLongPress = { CalculatorHapticManager.vibrateLongPress(state.isHapticsEnabled) },
+        vibrateKey = {
+          if (state.isHapticsEnabled) {
+            CalculatorHapticManager.vibrateKey(true, state.hapticIntensity)
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          }
+        },
+        vibrateEquals = {
+          if (state.isHapticsEnabled) {
+            CalculatorHapticManager.vibrateEquals(true, state.hapticIntensity)
+            if (state.hapticIntensity != HapticIntensity.LIGHT) {
+              haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            } else {
+              haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+          }
+        },
+        vibrateBackspace = {
+          if (state.isHapticsEnabled) {
+            CalculatorHapticManager.vibrateBackspace(true, state.hapticIntensity)
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+          }
+        },
+        vibrateLongPress = {
+          if (state.isHapticsEnabled) {
+            CalculatorHapticManager.vibrateLongPress(true, state.hapticIntensity)
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+          }
+        },
       )
     }
 
@@ -439,358 +486,466 @@ fun CalculatorScreen(
           }
         if (handled) {
           tactileFeedback.vibrateKey()
-          soundFeedback()
+          soundFeedback.playKey()
         }
         handled
       }
   ) {
     GlassAuroraBackdrop()
 
-    BoxWithConstraints(
-      modifier =
-        Modifier.fillMaxSize()
-          .androidBackdropBlur(enabled = state.isHistoryOpen, radius = modalBlurRadius)
-          .windowInsetsPadding(WindowInsets.safeDrawing)
-          .padding(horizontal = 14.dp, vertical = 10.dp)
-    ) {
-      val isWideLayout = maxWidth >= 700.dp
+    Scaffold(
+      modifier = Modifier.fillMaxSize(),
+      containerColor = Color.Transparent,
+      contentWindowInsets = WindowInsets.safeDrawing.union(WindowInsets.ime),
+      snackbarHost = {
+        SnackbarHost(
+          hostState = snackbarHostState,
+          modifier = Modifier.padding(bottom = 8.dp),
+        )
+      },
+    ) { innerPadding ->
+      BoxWithConstraints(
+        modifier =
+          Modifier.fillMaxSize()
+            .padding(innerPadding)
+            .consumeWindowInsets(innerPadding)
+            .androidBackdropBlur(
+              enabled = isModalOpen,
+              radius = if (glass.isHighIntensityGlass) 24.dp else 12.dp,
+            )
+      ) {
+        val adaptiveSpec =
+          rememberAdaptiveDisplaySpec(availableWidth = maxWidth, availableHeight = maxHeight)
 
-      val displayWeight =
-        when {
-          state.isScientificMode && state.isProDrawerOpen -> 0.19f
-          state.isScientificMode -> 0.22f
-          state.isProDrawerOpen -> 0.24f
-          else -> 0.31f
-        }
-      val keypadWeight =
-        when {
-          state.isScientificMode && state.isProDrawerOpen -> 0.44f
-          state.isScientificMode -> 0.50f
-          else -> 0.64f
-        }
+        CompositionLocalProvider(LocalAdaptiveDisplaySpec provides adaptiveSpec) {
+          val displayWeight =
+            when {
+              adaptiveSpec.heightClass == AdaptiveHeightClass.COMPACT -> 0.25f
+              adaptiveSpec.isTallNarrow && state.isScientificMode && state.isProDrawerOpen -> 0.21f
+              adaptiveSpec.isTallNarrow && state.isScientificMode -> 0.24f
+              adaptiveSpec.isTallNarrow && state.isProDrawerOpen -> 0.26f
+              adaptiveSpec.isTallNarrow -> 0.33f
+              state.isScientificMode && state.isProDrawerOpen -> 0.19f
+              state.isScientificMode -> 0.22f
+              state.isProDrawerOpen -> 0.24f
+              else -> 0.31f
+            }
+          val keypadWeight =
+            when {
+              adaptiveSpec.heightClass == AdaptiveHeightClass.COMPACT -> 0.75f
+              adaptiveSpec.isTallNarrow && state.isScientificMode && state.isProDrawerOpen -> 0.46f
+              adaptiveSpec.isTallNarrow && state.isScientificMode -> 0.52f
+              state.isScientificMode && state.isProDrawerOpen -> 0.44f
+              state.isScientificMode -> 0.50f
+              else -> 0.64f
+            }
+          val useCompactScroll =
+            adaptiveSpec.heightClass == AdaptiveHeightClass.COMPACT &&
+              (state.isScientificMode || state.isProDrawerOpen)
 
-      if (isWideLayout) {
-        Row(
-          modifier = Modifier.fillMaxSize(),
-          horizontalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-          Column(
-            modifier = Modifier.weight(1.15f).fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+          Box(
+            modifier =
+              Modifier.fillMaxSize()
+                .padding(
+                  horizontal = adaptiveSpec.horizontalPadding,
+                  vertical = adaptiveSpec.verticalPadding,
+                )
           ) {
-            TopToolbar(
-              isDarkTheme = isDarkTheme,
-              showProToggle = !state.isGraphMode && !state.isConverterMode,
-              isProOpen = state.isProDrawerOpen,
-              historyCount = state.history.size,
-              showHistoryButton = false,
-              isSoundEnabled = state.isSoundEnabled,
-              isHapticsEnabled = state.isHapticsEnabled,
-              onTogglePro = onToggleProDrawer,
-              onToggleTheme = onToggleTheme,
-              onOpenHistory = onOpenHistory,
-              onToggleSound = onToggleSound,
-              onToggleHaptics = onToggleHaptics,
-            )
-            ModeSwitcherBar(
-              selectedMode = state.mode,
-              onSelectMode = onSelectMode,
-            )
-            VoiceListeningBanner(
-              visible = isVoiceListening,
-              partialTranscript = voicePartialTranscript,
-              onStopVoiceInput = onStopVoiceInput,
-            )
+            if (adaptiveSpec.isDualPane) {
+              Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement =
+                  Arrangement.spacedBy(
+                    if (adaptiveSpec.widthClass == AdaptiveWidthClass.EXPANDED) 24.dp else 16.dp
+                  ),
+              ) {
+                Column(
+                  modifier = Modifier.weight(1.15f).fillMaxHeight(),
+                  verticalArrangement = Arrangement.spacedBy(adaptiveSpec.sectionSpacing),
+                ) {
+                  TopToolbar(
+                    isDarkTheme = isDarkTheme,
+                    showProToggle = !state.isGraphMode && !state.isConverterMode,
+                    isProOpen = state.isProDrawerOpen,
+                    historyCount = state.history.size,
+                    showHistoryButton = false,
+                    isSoundEnabled = state.isSoundEnabled,
+                    isHapticsEnabled = state.isHapticsEnabled,
+                    onTogglePro = onToggleProDrawer,
+                    onToggleTheme = onToggleTheme,
+                    onOpenHistory = onOpenHistory,
+                    onToggleSound = onToggleSound,
+                    onToggleHaptics = onToggleHaptics,
+                    onOpenSettings = onOpenSettings,
+                  )
+                  ModeSwitcherBar(
+                    selectedMode = state.mode,
+                    onSelectMode = onSelectMode,
+                  )
+                  VoiceListeningBanner(
+                    visible = isVoiceListening,
+                    partialTranscript = voicePartialTranscript,
+                    onStopVoiceInput = onStopVoiceInput,
+                  )
 
-            AnimatedContent(
-              targetState = state.mode,
-              transitionSpec = { fadeIn() togetherWith fadeOut() },
-              modifier = Modifier.fillMaxWidth().weight(1f),
-              label = "calculator_main_pane_wide",
-            ) { currentMode ->
-              when (currentMode) {
-                CalculatorMode.CONVERTER -> {
-                  UnitConverterPanel(
-                    category = state.converterCategory,
-                    fromUnitId = state.converterFromUnit,
-                    toUnitId = state.converterToUnit,
-                    inputValue = state.converterInput,
-                    liveRates = state.liveCurrencyRates,
-                    onSelectCategory = onSelectConverterCategory,
-                    onSelectFromUnit = onSelectConverterFromUnit,
-                    onSelectToUnit = onSelectConverterToUnit,
-                    onUpdateInput = onUpdateConverterInput,
-                    onSwapUnits = onSwapConverterUnits,
-                    modifier = Modifier.fillMaxSize(),
-                  )
-                }
-                CalculatorMode.GRAPH -> {
-                  GraphingPanel(
-                    functions = state.graphFunctions,
-                    selectedFunctionId = state.selectedGraphFunctionId,
-                    angleMode = state.angleMode,
-                    isVoiceListening = isVoiceListening,
-                    onToggleVoiceInput = {
-                      if (isVoiceListening) onStopVoiceInput() else onStartVoiceInput()
-                    },
-                    onSelectFunction = onSelectGraphFunction,
-                    onUpdateExpression = onUpdateGraphExpression,
-                    onToggleVisibility = onToggleGraphVisibility,
-                    onToggleAngleMode = onToggleAngleMode,
-                    modifier = Modifier.fillMaxSize(),
-                  )
-                }
-                else -> {
-                  Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                  ) {
-                    DisplayGlassCard(
-                      engineState = state.engine,
-                      isScientificMode = state.isScientificMode,
-                      angleMode = state.angleMode,
-                      isVoiceListening = isVoiceListening,
-                      copiedFeedbackText = copiedFeedbackText,
-                      onToggleVoiceInput = {
-                        if (isVoiceListening) onStopVoiceInput() else onStartVoiceInput()
-                      },
-                      onToggleAngleMode = onToggleAngleMode,
-                      onCopyResult = {
-                        if (state.engine.error == null) {
-                          copyText(state.engine.activeValue, copiedLabel)
+                  AnimatedContent(
+                    targetState = state.mode,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    label = "calculator_main_pane_wide",
+                  ) { currentMode ->
+                    when (currentMode) {
+                      CalculatorMode.CONVERTER -> {
+                        UnitConverterPanel(
+                          category = state.converterCategory,
+                          fromUnitId = state.converterFromUnit,
+                          toUnitId = state.converterToUnit,
+                          inputValue = state.converterInput,
+                          liveRates = state.liveCurrencyRates,
+                          isHapticsEnabled = state.isHapticsEnabled,
+                          isSoundEnabled = state.isSoundEnabled,
+                          onSelectCategory = onSelectConverterCategory,
+                          onSelectFromUnit = onSelectConverterFromUnit,
+                          onSelectToUnit = onSelectConverterToUnit,
+                          onUpdateInput = onUpdateConverterInput,
+                          onSwapUnits = onSwapConverterUnits,
+                          modifier = Modifier.fillMaxSize(),
+                        )
+                      }
+                      CalculatorMode.GRAPH -> {
+                        GraphingPanel(
+                          functions = state.graphFunctions,
+                          selectedFunctionId = state.selectedGraphFunctionId,
+                          angleMode = state.angleMode,
+                          isVoiceListening = isVoiceListening,
+                          isHapticsEnabled = state.isHapticsEnabled,
+                          isSoundEnabled = state.isSoundEnabled,
+                          onToggleVoiceInput = {
+                            if (isVoiceListening) onStopVoiceInput() else onStartVoiceInput()
+                          },
+                          onSelectFunction = onSelectGraphFunction,
+                          onUpdateExpression = onUpdateGraphExpression,
+                          onToggleVisibility = onToggleGraphVisibility,
+                          onToggleAngleMode = onToggleAngleMode,
+                          modifier = Modifier.fillMaxSize(),
+                        )
+                      }
+                      else -> {
+                        Column(
+                          modifier = Modifier.fillMaxSize(),
+                          verticalArrangement = Arrangement.spacedBy(adaptiveSpec.sectionSpacing),
+                        ) {
+                          DisplayGlassCard(
+                            engineState = state.engine,
+                            isScientificMode = state.isScientificMode,
+                            isProDrawerOpen = state.isProDrawerOpen,
+                            angleMode = state.angleMode,
+                            isVoiceListening = isVoiceListening,
+                            copiedFeedbackText = copiedFeedbackText,
+                            onToggleVoiceInput = {
+                              if (isVoiceListening) onStopVoiceInput() else onStartVoiceInput()
+                            },
+                            onToggleAngleMode = onToggleAngleMode,
+                            onCopyResult = {
+                              if (state.engine.error == null) {
+                                copyText(state.engine.activeValue, copiedLabel)
+                              }
+                            },
+                            onSwipeBackspace = {
+                              tactileFeedback.vibrateBackspace()
+                              soundFeedback.playBackspace()
+                              onBackspace()
+                            },
+                            modifier = Modifier.fillMaxWidth().weight(displayWeight),
+                          )
+                          ProDrawerSection(
+                            visible = state.isProDrawerOpen,
+                            conversions = state.engine.conversions,
+                            hasError = state.engine.error != null,
+                            onOpenParen = onOpenParen,
+                            onCloseParen = onCloseParen,
+                            onSquare = onSquare,
+                            onSqrt = onSqrt,
+                            onReciprocal = onReciprocal,
+                            onCopyBase = { label, value -> copyText(value, "$label $copiedLabel") },
+                          )
+                          ScientificKeypadSection(
+                            visible = state.isScientificMode,
+                            angleMode = state.angleMode,
+                            isInverseMode = state.isInverseMode,
+                            onToggleAngleMode = onToggleAngleMode,
+                            onToggleInverseMode = onToggleInverseMode,
+                            onFunction = onFunction,
+                            onConstant = onConstant,
+                            onPower = onPower,
+                            onTenPower = onTenPower,
+                            onExpPower = onExpPower,
+                            onFactorial = onFactorial,
+                            onSquare = onSquare,
+                            onOpenParen = onOpenParen,
+                            onCloseParen = onCloseParen,
+                          )
+                          KeypadGrid(
+                            engineState = state.engine,
+                            onDigit = onDigit,
+                            onDecimal = onDecimal,
+                            onToggleSign = onToggleSign,
+                            onPercent = onPercent,
+                            onOperator = onOperator,
+                            onEquals = onEquals,
+                            onBackspace = onBackspace,
+                            onClearEntry = onClearEntry,
+                            onClearAll = onClearAll,
+                            modifier = Modifier.fillMaxWidth().weight(keypadWeight),
+                          )
                         }
-                      },
-                      onSwipeBackspace = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        soundFeedback()
-                        onBackspace()
-                      },
-                      modifier = Modifier.fillMaxWidth().weight(displayWeight),
-                    )
-                    ProDrawerSection(
-                      visible = state.isProDrawerOpen,
-                      conversions = state.engine.conversions,
-                      hasError = state.engine.error != null,
-                      onOpenParen = onOpenParen,
-                      onCloseParen = onCloseParen,
-                      onSquare = onSquare,
-                      onSqrt = onSqrt,
-                      onReciprocal = onReciprocal,
-                      onCopyBase = { label, value -> copyText(value, "$label $copiedLabel") },
-                    )
-                    ScientificKeypadSection(
-                      visible = state.isScientificMode,
-                      angleMode = state.angleMode,
-                      isInverseMode = state.isInverseMode,
-                      onToggleAngleMode = onToggleAngleMode,
-                      onToggleInverseMode = onToggleInverseMode,
-                      onFunction = onFunction,
-                      onConstant = onConstant,
-                      onPower = onPower,
-                      onTenPower = onTenPower,
-                      onExpPower = onExpPower,
-                      onFactorial = onFactorial,
-                      onSquare = onSquare,
-                      onOpenParen = onOpenParen,
-                      onCloseParen = onCloseParen,
-                    )
-                    KeypadGrid(
-                      engineState = state.engine,
-                      onDigit = onDigit,
-                      onDecimal = onDecimal,
-                      onToggleSign = onToggleSign,
-                      onPercent = onPercent,
-                      onOperator = onOperator,
-                      onEquals = onEquals,
-                      onBackspace = onBackspace,
-                      onClearEntry = onClearEntry,
-                      onClearAll = onClearAll,
-                      modifier = Modifier.fillMaxWidth().weight(keypadWeight),
-                    )
+                      }
+                    }
+                  }
+                }
+
+                HistoryPanel(
+                  history = state.history,
+                  isHapticsEnabled = state.isHapticsEnabled,
+                  isSoundEnabled = state.isSoundEnabled,
+                  onSelectRecord = onSelectHistoryItem,
+                  onDeleteRecord = onDeleteHistoryItem,
+                  onClearHistory = handleClearHistory,
+                  onExportJson = onExportHistoryJson,
+                  onClose = null,
+                  modifier = Modifier.weight(0.85f).fillMaxHeight(),
+                )
+              }
+            } else {
+              Column(
+                modifier =
+                  Modifier.widthIn(max = adaptiveSpec.singlePaneMaxWidth)
+                    .fillMaxSize()
+                    .align(Alignment.Center),
+                verticalArrangement = Arrangement.spacedBy(adaptiveSpec.sectionSpacing),
+              ) {
+                TopToolbar(
+                  isDarkTheme = isDarkTheme,
+                  showProToggle = !state.isGraphMode && !state.isConverterMode,
+                  isProOpen = state.isProDrawerOpen,
+                  historyCount = state.history.size,
+                  showHistoryButton = true,
+                  isSoundEnabled = state.isSoundEnabled,
+                  isHapticsEnabled = state.isHapticsEnabled,
+                  onTogglePro = onToggleProDrawer,
+                  onToggleTheme = onToggleTheme,
+                  onOpenHistory = onOpenHistory,
+                  onToggleSound = onToggleSound,
+                  onToggleHaptics = onToggleHaptics,
+                  onOpenSettings = onOpenSettings,
+                )
+                ModeSwitcherBar(
+                  selectedMode = state.mode,
+                  onSelectMode = onSelectMode,
+                )
+                VoiceListeningBanner(
+                  visible = isVoiceListening,
+                  partialTranscript = voicePartialTranscript,
+                  onStopVoiceInput = onStopVoiceInput,
+                )
+
+                AnimatedContent(
+                  targetState = state.mode,
+                  transitionSpec = { fadeIn() togetherWith fadeOut() },
+                  modifier = Modifier.fillMaxWidth().weight(1f),
+                  label = "calculator_main_pane_compact",
+                ) { currentMode ->
+                  when (currentMode) {
+                    CalculatorMode.CONVERTER -> {
+                      UnitConverterPanel(
+                        category = state.converterCategory,
+                        fromUnitId = state.converterFromUnit,
+                        toUnitId = state.converterToUnit,
+                        inputValue = state.converterInput,
+                        liveRates = state.liveCurrencyRates,
+                        isHapticsEnabled = state.isHapticsEnabled,
+                        isSoundEnabled = state.isSoundEnabled,
+                        onSelectCategory = onSelectConverterCategory,
+                        onSelectFromUnit = onSelectConverterFromUnit,
+                        onSelectToUnit = onSelectConverterToUnit,
+                        onUpdateInput = onUpdateConverterInput,
+                        onSwapUnits = onSwapConverterUnits,
+                        modifier = Modifier.fillMaxSize(),
+                      )
+                    }
+                    CalculatorMode.GRAPH -> {
+                      GraphingPanel(
+                        functions = state.graphFunctions,
+                        selectedFunctionId = state.selectedGraphFunctionId,
+                        angleMode = state.angleMode,
+                        isVoiceListening = isVoiceListening,
+                        isHapticsEnabled = state.isHapticsEnabled,
+                        isSoundEnabled = state.isSoundEnabled,
+                        onToggleVoiceInput = {
+                          if (isVoiceListening) onStopVoiceInput() else onStartVoiceInput()
+                        },
+                        onSelectFunction = onSelectGraphFunction,
+                        onUpdateExpression = onUpdateGraphExpression,
+                        onToggleVisibility = onToggleGraphVisibility,
+                        onToggleAngleMode = onToggleAngleMode,
+                        modifier = Modifier.fillMaxSize(),
+                      )
+                    }
+                    else -> {
+                      Column(
+                        modifier =
+                          if (useCompactScroll) {
+                            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                          } else {
+                            Modifier.fillMaxSize()
+                          },
+                        verticalArrangement = Arrangement.spacedBy(adaptiveSpec.sectionSpacing),
+                      ) {
+                        DisplayGlassCard(
+                          engineState = state.engine,
+                          isScientificMode = state.isScientificMode,
+                          isProDrawerOpen = state.isProDrawerOpen,
+                          angleMode = state.angleMode,
+                          isVoiceListening = isVoiceListening,
+                          copiedFeedbackText = copiedFeedbackText,
+                          onToggleVoiceInput = {
+                            if (isVoiceListening) onStopVoiceInput() else onStartVoiceInput()
+                          },
+                          onToggleAngleMode = onToggleAngleMode,
+                          onCopyResult = {
+                            if (state.engine.error == null) {
+                              copyText(state.engine.activeValue, copiedLabel)
+                            }
+                          },
+                          onSwipeBackspace = {
+                            tactileFeedback.vibrateBackspace()
+                            soundFeedback.playBackspace()
+                            onBackspace()
+                          },
+                          modifier =
+                            if (useCompactScroll) {
+                              Modifier.fillMaxWidth().heightIn(min = 96.dp)
+                            } else {
+                              Modifier.fillMaxWidth().weight(displayWeight)
+                            },
+                        )
+                        ProDrawerSection(
+                          visible = state.isProDrawerOpen,
+                          conversions = state.engine.conversions,
+                          hasError = state.engine.error != null,
+                          onOpenParen = onOpenParen,
+                          onCloseParen = onCloseParen,
+                          onSquare = onSquare,
+                          onSqrt = onSqrt,
+                          onReciprocal = onReciprocal,
+                          onCopyBase = { label, value -> copyText(value, "$label $copiedLabel") },
+                        )
+                        ScientificKeypadSection(
+                          visible = state.isScientificMode,
+                          angleMode = state.angleMode,
+                          isInverseMode = state.isInverseMode,
+                          onToggleAngleMode = onToggleAngleMode,
+                          onToggleInverseMode = onToggleInverseMode,
+                          onFunction = onFunction,
+                          onConstant = onConstant,
+                          onPower = onPower,
+                          onTenPower = onTenPower,
+                          onExpPower = onExpPower,
+                          onFactorial = onFactorial,
+                          onSquare = onSquare,
+                          onOpenParen = onOpenParen,
+                          onCloseParen = onCloseParen,
+                        )
+                        KeypadGrid(
+                          engineState = state.engine,
+                          onDigit = onDigit,
+                          onDecimal = onDecimal,
+                          onToggleSign = onToggleSign,
+                          onPercent = onPercent,
+                          onOperator = onOperator,
+                          onEquals = onEquals,
+                          onBackspace = onBackspace,
+                          onClearEntry = onClearEntry,
+                          onClearAll = onClearAll,
+                          modifier =
+                            if (useCompactScroll) {
+                              Modifier.fillMaxWidth().heightIn(min = 264.dp)
+                            } else {
+                              Modifier.fillMaxWidth().weight(keypadWeight)
+                            },
+                        )
+                      }
+                    }
                   }
                 }
               }
-            }
-          }
 
-          HistoryPanel(
-            history = state.history,
-            onSelectRecord = onSelectHistoryItem,
-            onDeleteRecord = onDeleteHistoryItem,
-            onClearHistory = handleClearHistory,
-            onExportJson = onExportHistoryJson,
-            onClose = null,
-            modifier = Modifier.weight(0.85f).fillMaxHeight(),
-          )
-        }
-      } else {
-        Column(
-          modifier = Modifier.widthIn(max = 520.dp).fillMaxSize().align(Alignment.Center),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          TopToolbar(
-            isDarkTheme = isDarkTheme,
-            showProToggle = !state.isGraphMode && !state.isConverterMode,
-            isProOpen = state.isProDrawerOpen,
-            historyCount = state.history.size,
-            showHistoryButton = true,
-            isSoundEnabled = state.isSoundEnabled,
-            isHapticsEnabled = state.isHapticsEnabled,
-            onTogglePro = onToggleProDrawer,
-            onToggleTheme = onToggleTheme,
-            onOpenHistory = onOpenHistory,
-            onToggleSound = onToggleSound,
-            onToggleHaptics = onToggleHaptics,
-          )
-          ModeSwitcherBar(
-            selectedMode = state.mode,
-            onSelectMode = onSelectMode,
-          )
-          VoiceListeningBanner(
-            visible = isVoiceListening,
-            partialTranscript = voicePartialTranscript,
-            onStopVoiceInput = onStopVoiceInput,
-          )
-
-          AnimatedContent(
-            targetState = state.mode,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            label = "calculator_main_pane_compact",
-          ) { currentMode ->
-            when (currentMode) {
-              CalculatorMode.CONVERTER -> {
-                UnitConverterPanel(
-                  category = state.converterCategory,
-                  fromUnitId = state.converterFromUnit,
-                  toUnitId = state.converterToUnit,
-                  inputValue = state.converterInput,
-                  liveRates = state.liveCurrencyRates,
-                  onSelectCategory = onSelectConverterCategory,
-                  onSelectFromUnit = onSelectConverterFromUnit,
-                  onSelectToUnit = onSelectConverterToUnit,
-                  onUpdateInput = onUpdateConverterInput,
-                  onSwapUnits = onSwapConverterUnits,
-                  modifier = Modifier.fillMaxSize(),
-                )
-              }
-              CalculatorMode.GRAPH -> {
-                GraphingPanel(
-                  functions = state.graphFunctions,
-                  selectedFunctionId = state.selectedGraphFunctionId,
-                  angleMode = state.angleMode,
-                  isVoiceListening = isVoiceListening,
-                  onToggleVoiceInput = {
-                    if (isVoiceListening) onStopVoiceInput() else onStartVoiceInput()
-                  },
-                  onSelectFunction = onSelectGraphFunction,
-                  onUpdateExpression = onUpdateGraphExpression,
-                  onToggleVisibility = onToggleGraphVisibility,
-                  onToggleAngleMode = onToggleAngleMode,
-                  modifier = Modifier.fillMaxSize(),
-                )
-              }
-              else -> {
-                Column(
-                  modifier = Modifier.fillMaxSize(),
-                  verticalArrangement = Arrangement.spacedBy(8.dp),
+              if (state.isHistoryOpen) {
+                val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                ModalBottomSheet(
+                  onDismissRequest = onCloseHistory,
+                  sheetState = sheetState,
+                  containerColor = Color.Transparent,
+                  scrimColor = glass.scrimTint,
+                  dragHandle = null,
+                  contentWindowInsets = { WindowInsets.navigationBars.union(WindowInsets.ime) },
                 ) {
-                  DisplayGlassCard(
-                    engineState = state.engine,
-                    isScientificMode = state.isScientificMode,
-                    angleMode = state.angleMode,
-                    isVoiceListening = isVoiceListening,
-                    copiedFeedbackText = copiedFeedbackText,
-                    onToggleVoiceInput = {
-                      if (isVoiceListening) onStopVoiceInput() else onStartVoiceInput()
-                    },
-                    onToggleAngleMode = onToggleAngleMode,
-                    onCopyResult = {
-                      if (state.engine.error == null) {
-                        copyText(state.engine.activeValue, copiedLabel)
-                      }
-                    },
-                    onSwipeBackspace = {
-                      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                      onBackspace()
-                    },
-                    modifier = Modifier.fillMaxWidth().weight(displayWeight),
-                  )
-                  ProDrawerSection(
-                    visible = state.isProDrawerOpen,
-                    conversions = state.engine.conversions,
-                    hasError = state.engine.error != null,
-                    onOpenParen = onOpenParen,
-                    onCloseParen = onCloseParen,
-                    onSquare = onSquare,
-                    onSqrt = onSqrt,
-                    onReciprocal = onReciprocal,
-                    onCopyBase = { label, value -> copyText(value, "$label $copiedLabel") },
-                  )
-                  ScientificKeypadSection(
-                    visible = state.isScientificMode,
-                    angleMode = state.angleMode,
-                    isInverseMode = state.isInverseMode,
-                    onToggleAngleMode = onToggleAngleMode,
-                    onToggleInverseMode = onToggleInverseMode,
-                    onFunction = onFunction,
-                    onConstant = onConstant,
-                    onPower = onPower,
-                    onTenPower = onTenPower,
-                    onExpPower = onExpPower,
-                    onFactorial = onFactorial,
-                    onSquare = onSquare,
-                    onOpenParen = onOpenParen,
-                    onCloseParen = onCloseParen,
-                  )
-                  KeypadGrid(
-                    engineState = state.engine,
-                    onDigit = onDigit,
-                    onDecimal = onDecimal,
-                    onToggleSign = onToggleSign,
-                    onPercent = onPercent,
-                    onOperator = onOperator,
-                    onEquals = onEquals,
-                    onBackspace = onBackspace,
-                    onClearEntry = onClearEntry,
-                    onClearAll = onClearAll,
-                    modifier = Modifier.fillMaxWidth().weight(keypadWeight),
+                  HistoryPanel(
+                    history = state.history,
+                    isHapticsEnabled = state.isHapticsEnabled,
+                    isSoundEnabled = state.isSoundEnabled,
+                    onSelectRecord = onSelectHistoryItem,
+                    onDeleteRecord = onDeleteHistoryItem,
+                    onClearHistory = handleClearHistory,
+                    onExportJson = onExportHistoryJson,
+                    onClose = onCloseHistory,
+                    modifier =
+                      Modifier.fillMaxWidth()
+                        .heightIn(
+                          min = (adaptiveSpec.bottomSheetMaxHeight * 0.55f).coerceAtLeast(220.dp),
+                          max = adaptiveSpec.bottomSheetMaxHeight,
+                        )
+                        .padding(horizontal = adaptiveSpec.horizontalPadding, vertical = 8.dp),
                   )
                 }
               }
             }
-          }
-        }
 
-        if (state.isHistoryOpen) {
-          val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-          ModalBottomSheet(
-            onDismissRequest = onCloseHistory,
-            sheetState = sheetState,
-            containerColor = Color.Transparent,
-            scrimColor = glass.scrimTint,
-            dragHandle = null,
-          ) {
-            HistoryPanel(
-              history = state.history,
-              onSelectRecord = onSelectHistoryItem,
-              onDeleteRecord = onDeleteHistoryItem,
-              onClearHistory = handleClearHistory,
-              onExportJson = onExportHistoryJson,
-              onClose = onCloseHistory,
-              modifier =
-                Modifier.fillMaxWidth()
-                  .heightIn(min = 340.dp, max = 560.dp)
-                  .padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+            if (state.isSettingsOpen) {
+              val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+              ModalBottomSheet(
+                onDismissRequest = onCloseSettings,
+                sheetState = sheetState,
+                containerColor = Color.Transparent,
+                scrimColor = glass.scrimTint,
+                dragHandle = null,
+                contentWindowInsets = { WindowInsets.navigationBars.union(WindowInsets.ime) },
+              ) {
+                SettingsPanel(
+                  currentTheme = state.isDarkTheme,
+                  isHighIntensityGlass = state.isHighIntensityGlass,
+                  isSoundEnabled = state.isSoundEnabled,
+                  isHapticsEnabled = state.isHapticsEnabled,
+                  hapticIntensity = state.hapticIntensity,
+                  isNotificationsEnabled = state.isNotificationsEnabled,
+                  onSelectTheme = onSelectTheme,
+                  onToggleHighIntensityGlass = onToggleHighIntensityGlass,
+                  onToggleSound = onToggleSound,
+                  onToggleHaptics = onToggleHaptics,
+                  onSelectHapticIntensity = onSelectHapticIntensity,
+                  onSetNotificationsEnabled = onSetNotificationsEnabled,
+                  onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                  onClose = onCloseSettings,
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .heightIn(max = adaptiveSpec.bottomSheetMaxHeight)
+                      .padding(horizontal = adaptiveSpec.horizontalPadding, vertical = 8.dp),
+                )
+              }
+            }
           }
         }
       }
-
-      SnackbarHost(
-        hostState = snackbarHostState,
-        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
-      )
     }
   }
 }
@@ -810,18 +965,23 @@ private fun TopToolbar(
   onOpenHistory: () -> Unit,
   onToggleSound: () -> Unit,
   onToggleHaptics: () -> Unit,
+  onOpenSettings: () -> Unit,
 ) {
   val glass = LocalGlassPalette.current
+  val spec = LocalAdaptiveDisplaySpec.current
 
   Row(
     modifier = Modifier.fillMaxWidth(),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+      modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
       Box(
         modifier =
-          Modifier.size(36.dp)
+          Modifier.size((spec.toolbarIconSize + 15.dp).coerceAtLeast(32.dp))
             .glassSurface(spec = glass.operatorSurface, shape = RoundedCornerShape(11.dp)),
         contentAlignment = Alignment.Center,
       ) {
@@ -829,33 +989,48 @@ private fun TopToolbar(
           imageVector = Icons.Rounded.Calculate,
           contentDescription = null,
           tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(20.dp),
+          modifier = Modifier.size(spec.toolbarIconSize),
         )
       }
       Spacer(modifier = Modifier.width(8.dp))
       Text(
         text = stringResource(R.string.app_name),
         style = MaterialTheme.typography.titleLarge,
+        fontSize = spec.boundedSp(20f, minEffectiveSp = 17f, maxEffectiveSp = 23f),
         color = MaterialTheme.colorScheme.onBackground,
         maxLines = 1,
+        softWrap = false,
         overflow = TextOverflow.Ellipsis,
       )
     }
 
     Row(
+      modifier = Modifier.horizontalScroll(rememberScrollState()),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      horizontalArrangement = Arrangement.spacedBy(if (spec.availableWidth < 360.dp) 4.dp else 6.dp),
     ) {
       if (showProToggle) {
+        val proPress = rememberPressFeedback(label = "pro_toggle_scale")
         Box(
           modifier =
-            Modifier.minimumInteractiveComponentSize()
+            Modifier.scale(proPress.scale)
+              .minimumInteractiveComponentSize()
               .glassSurface(
                 spec = if (isProOpen) glass.operatorActiveSurface else glass.pillSurface,
                 shape = CircleShape,
               )
-              .clickable(onClick = onTogglePro)
-              .padding(horizontal = 11.dp, vertical = 8.dp)
+              .clickable(
+                interactionSource = proPress.interactionSource,
+                indication = ripple(),
+              ) {
+                CalculatorHapticManager.vibrateKey(isHapticsEnabled)
+                CalculatorSoundManager.playClick(isSoundEnabled)
+                onTogglePro()
+              }
+              .padding(
+                horizontal = spec.toolbarPillHorizontalPadding,
+                vertical = spec.toolbarPillVerticalPadding,
+              )
               .testTag("pro_drawer_toggle"),
           contentAlignment = Alignment.Center,
         ) {
@@ -864,25 +1039,41 @@ private fun TopToolbar(
               imageVector = Icons.Rounded.Tune,
               contentDescription = stringResource(R.string.cd_toggle_pro),
               tint = if (isProOpen) glass.operatorActiveText else MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(17.dp),
+              modifier = Modifier.size((spec.toolbarIconSize - 2.dp).coerceAtLeast(15.dp)),
             )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
               text = stringResource(R.string.pro_label),
               style = MaterialTheme.typography.labelLarge,
+              fontSize = spec.boundedSp(13f, minEffectiveSp = 11f, maxEffectiveSp = 15.5f),
               color = if (isProOpen) glass.operatorActiveText else MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }
       }
 
       if (showHistoryButton) {
+        val historyPress = rememberPressFeedback(label = "history_btn_scale")
         Box(
           modifier =
-            Modifier.minimumInteractiveComponentSize()
+            Modifier.scale(historyPress.scale)
+              .minimumInteractiveComponentSize()
               .glassSurface(spec = glass.pillSurface, shape = CircleShape)
-              .clickable(onClick = onOpenHistory)
-              .padding(horizontal = 11.dp, vertical = 8.dp)
+              .clickable(
+                interactionSource = historyPress.interactionSource,
+                indication = ripple(),
+              ) {
+                CalculatorHapticManager.vibrateKey(isHapticsEnabled)
+                CalculatorSoundManager.playClick(isSoundEnabled)
+                onOpenHistory()
+              }
+              .padding(
+                horizontal = spec.toolbarPillHorizontalPadding,
+                vertical = spec.toolbarPillVerticalPadding,
+              )
               .testTag("history_button"),
           contentAlignment = Alignment.Center,
         ) {
@@ -893,7 +1084,11 @@ private fun TopToolbar(
                   containerColor = MaterialTheme.colorScheme.secondary,
                   contentColor = MaterialTheme.colorScheme.onSecondary,
                 ) {
-                  Text(text = if (historyCount > 99) "99+" else historyCount.toString())
+                  Text(
+                    text = if (historyCount > 99) "99+" else historyCount.toString(),
+                    maxLines = 1,
+                    softWrap = false,
+                  )
                 }
               }
             }
@@ -902,18 +1097,30 @@ private fun TopToolbar(
               imageVector = Icons.Rounded.History,
               contentDescription = stringResource(R.string.cd_open_history),
               tint = MaterialTheme.colorScheme.onSurface,
-              modifier = Modifier.size(19.dp),
+              modifier = Modifier.size(spec.toolbarIconSize),
             )
           }
         }
       }
 
+      val soundPress = rememberPressFeedback(label = "sound_btn_scale")
       Box(
         modifier =
-          Modifier.minimumInteractiveComponentSize()
+          Modifier.scale(soundPress.scale)
+            .minimumInteractiveComponentSize()
             .glassSurface(spec = glass.pillSurface, shape = CircleShape)
-            .clickable(onClick = onToggleSound)
-            .padding(horizontal = 11.dp, vertical = 8.dp)
+            .clickable(
+              interactionSource = soundPress.interactionSource,
+              indication = ripple(),
+            ) {
+              CalculatorHapticManager.vibrateKey(isHapticsEnabled)
+              CalculatorSoundManager.playClick(isSoundEnabled)
+              onToggleSound()
+            }
+            .padding(
+              horizontal = spec.toolbarPillHorizontalPadding,
+              vertical = spec.toolbarPillVerticalPadding,
+            )
             .testTag("sound_toggle_button"),
         contentAlignment = Alignment.Center,
       ) {
@@ -925,16 +1132,28 @@ private fun TopToolbar(
           tint =
             if (isSoundEnabled) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-          modifier = Modifier.size(19.dp),
+          modifier = Modifier.size(spec.toolbarIconSize),
         )
       }
 
+      val hapticsPress = rememberPressFeedback(label = "haptics_btn_scale")
       Box(
         modifier =
-          Modifier.minimumInteractiveComponentSize()
+          Modifier.scale(hapticsPress.scale)
+            .minimumInteractiveComponentSize()
             .glassSurface(spec = glass.pillSurface, shape = CircleShape)
-            .clickable(onClick = onToggleHaptics)
-            .padding(horizontal = 11.dp, vertical = 8.dp)
+            .clickable(
+              interactionSource = hapticsPress.interactionSource,
+              indication = ripple(),
+            ) {
+              CalculatorHapticManager.vibrateKey(isHapticsEnabled)
+              CalculatorSoundManager.playClick(isSoundEnabled)
+              onToggleHaptics()
+            }
+            .padding(
+              horizontal = spec.toolbarPillHorizontalPadding,
+              vertical = spec.toolbarPillVerticalPadding,
+            )
             .testTag("haptic_toggle_button"),
         contentAlignment = Alignment.Center,
       ) {
@@ -944,26 +1163,68 @@ private fun TopToolbar(
           tint =
             if (isHapticsEnabled) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-          modifier = Modifier.size(19.dp),
+          modifier = Modifier.size(spec.toolbarIconSize),
         )
       }
 
+      val settingsPress = rememberPressFeedback(label = "settings_btn_scale")
       Box(
         modifier =
-          Modifier.minimumInteractiveComponentSize()
+          Modifier.scale(settingsPress.scale)
+            .minimumInteractiveComponentSize()
             .glassSurface(spec = glass.pillSurface, shape = CircleShape)
-            .clickable(onClick = onToggleTheme)
-            .padding(horizontal = 11.dp, vertical = 8.dp)
+            .clickable(
+              interactionSource = settingsPress.interactionSource,
+              indication = ripple(),
+            ) {
+              CalculatorHapticManager.vibrateKey(isHapticsEnabled)
+              CalculatorSoundManager.playClick(isSoundEnabled)
+              onOpenSettings()
+            }
+            .padding(
+              horizontal = spec.toolbarPillHorizontalPadding,
+              vertical = spec.toolbarPillVerticalPadding,
+            )
+            .testTag("settings_button"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Palette,
+          contentDescription = stringResource(R.string.cd_settings),
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(spec.toolbarIconSize),
+        )
+      }
+
+      val themePress = rememberPressFeedback(label = "theme_btn_scale")
+      Box(
+        modifier =
+          Modifier.scale(themePress.scale)
+            .minimumInteractiveComponentSize()
+            .glassSurface(spec = glass.pillSurface, shape = CircleShape)
+            .clickable(
+              interactionSource = themePress.interactionSource,
+              indication = ripple(),
+            ) {
+              CalculatorHapticManager.vibrateKey(isHapticsEnabled)
+              CalculatorSoundManager.playClick(isSoundEnabled)
+              onToggleTheme()
+            }
+            .padding(
+              horizontal = spec.toolbarPillHorizontalPadding,
+              vertical = spec.toolbarPillVerticalPadding,
+            )
             .testTag("theme_toggle_button"),
         contentAlignment = Alignment.Center,
       ) {
+
         Icon(
           imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
           contentDescription = stringResource(R.string.cd_toggle_theme),
           tint =
             if (isDarkTheme) MaterialTheme.colorScheme.secondary
             else MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(19.dp),
+          modifier = Modifier.size(spec.toolbarIconSize),
         )
       }
     }
@@ -976,13 +1237,18 @@ private fun ModeSwitcherBar(
   onSelectMode: (CalculatorMode) -> Unit,
 ) {
   val glass = LocalGlassPalette.current
+  val spec = LocalAdaptiveDisplaySpec.current
+  val soundFeedback = LocalSoundFeedback.current
+  val tactile = LocalTactileFeedback.current
   val modes =
     listOf(
       Triple(CalculatorMode.STANDARD, R.string.standard_label, Icons.Rounded.Calculate),
       Triple(CalculatorMode.SCIENTIFIC, R.string.sci_label, Icons.Rounded.Functions),
-      Triple(CalculatorMode.GRAPH, R.string.graph_label, Icons.Rounded.ShowChart),
+      Triple(CalculatorMode.GRAPH, R.string.graph_label, Icons.AutoMirrored.Rounded.ShowChart),
       Triple(CalculatorMode.CONVERTER, R.string.conv_label, Icons.Rounded.Transform),
     )
+
+  val compactWidth = spec.availableWidth < 360.dp
 
   Row(
     modifier =
@@ -990,36 +1256,52 @@ private fun ModeSwitcherBar(
         .glassSurface(spec = glass.panelSurface, shape = CircleShape)
         .padding(4.dp)
         .testTag("mode_switcher_bar"),
-    horizontalArrangement = Arrangement.spacedBy(4.dp),
+    horizontalArrangement = Arrangement.spacedBy(if (compactWidth) 2.dp else 4.dp),
   ) {
     modes.forEach { (mode, labelRes, icon) ->
       val isSelected = selectedMode == mode
+      val tabPress = rememberPressFeedback(pressedScale = 0.96f, label = "mode_tab_scale_${mode.name}")
       Row(
         modifier =
           Modifier.weight(1f)
+            .scale(tabPress.scale)
             .minimumInteractiveComponentSize()
             .glassSurface(
               spec = if (isSelected) glass.operatorActiveSurface else glass.digitSurface,
               shape = CircleShape,
             )
-            .clickable { onSelectMode(mode) }
-            .padding(horizontal = 8.dp, vertical = 7.dp)
+            .clickable(
+              interactionSource = tabPress.interactionSource,
+              indication = ripple(),
+            ) {
+              tactile.vibrateKey()
+              soundFeedback.playKey()
+              onSelectMode(mode)
+            }
+            .padding(
+              horizontal = if (compactWidth) 4.dp else 8.dp,
+              vertical = if (spec.heightClass == AdaptiveHeightClass.COMPACT) 5.dp else 7.dp,
+            )
             .testTag("mode_tab_${mode.name.lowercase()}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
       ) {
+
         Icon(
           imageVector = icon,
           contentDescription = null,
           tint = if (isSelected) glass.operatorActiveText else MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(16.dp),
+          modifier = Modifier.size(if (compactWidth) 14.dp else 16.dp),
         )
-        Spacer(modifier = Modifier.width(5.dp))
+        Spacer(modifier = Modifier.width(if (compactWidth) 3.dp else 5.dp))
         Text(
           text = stringResource(labelRes),
           style = MaterialTheme.typography.labelLarge,
+          fontSize = spec.boundedSp(13f, minEffectiveSp = 10.5f, maxEffectiveSp = 15f),
           color = if (isSelected) glass.operatorActiveText else MaterialTheme.colorScheme.onSurface,
           maxLines = 1,
+          softWrap = false,
+          overflow = TextOverflow.Ellipsis,
         )
       }
     }
@@ -1051,11 +1333,18 @@ private fun VoiceListeningBanner(
     enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
     exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
   ) {
+    val bannerPress = rememberPressFeedback(pressedScale = 0.98f, label = "voice_banner_scale")
+    val stopPress = rememberPressFeedback(label = "voice_stop_scale")
     Row(
       modifier =
         Modifier.fillMaxWidth()
+          .scale(bannerPress.scale)
           .glassSurface(spec = glass.operatorActiveSurface, shape = RoundedCornerShape(18.dp))
-          .clickable(onClick = onStopVoiceInput)
+          .clickable(
+            interactionSource = bannerPress.interactionSource,
+            indication = ripple(),
+            onClick = onStopVoiceInput,
+          )
           .padding(horizontal = 12.dp, vertical = 8.dp)
           .testTag("voice_listening_banner"),
       verticalAlignment = Alignment.CenterVertically,
@@ -1077,9 +1366,14 @@ private fun VoiceListeningBanner(
       )
       Row(
         modifier =
-          Modifier.minimumInteractiveComponentSize()
+          Modifier.scale(stopPress.scale)
+            .minimumInteractiveComponentSize()
             .glassSurface(spec = glass.pillSurface, shape = CircleShape)
-            .clickable(onClick = onStopVoiceInput)
+            .clickable(
+              interactionSource = stopPress.interactionSource,
+              indication = ripple(),
+              onClick = onStopVoiceInput,
+            )
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag("voice_stop_button"),
         verticalAlignment = Alignment.CenterVertically,
@@ -1105,6 +1399,7 @@ private fun VoiceListeningBanner(
 private fun DisplayGlassCard(
   engineState: EngineState,
   isScientificMode: Boolean,
+  isProDrawerOpen: Boolean,
   angleMode: AngleMode,
   isVoiceListening: Boolean,
   copiedFeedbackText: String?,
@@ -1115,6 +1410,9 @@ private fun DisplayGlassCard(
   modifier: Modifier = Modifier,
 ) {
   val glass = LocalGlassPalette.current
+  val spec = LocalAdaptiveDisplaySpec.current
+  val soundFeedback = LocalSoundFeedback.current
+  val tactile = LocalTactileFeedback.current
   val expressionScrollState = rememberScrollState()
   val displayScrollState = rememberScrollState()
   var dragAccumulator by remember { mutableFloatStateOf(0f) }
@@ -1137,17 +1435,17 @@ private fun DisplayGlassCard(
 
   val displayText = errorMessage ?: engineState.activeValue
   val dynamicFontSize =
-    when {
-      errorMessage != null -> 26.sp
-      displayText.length <= 8 -> 48.sp
-      displayText.length <= 12 -> 36.sp
-      else -> 27.sp
-    }
+    spec.displayResultFontSize(
+      characterCount = displayText.length,
+      hasError = errorMessage != null,
+      isScientificMode = isScientificMode,
+      isProDrawerOpen = isProDrawerOpen,
+    )
 
   Column(
     modifier =
       modifier
-        .glassSurface(spec = glass.displaySurface, shape = RoundedCornerShape(26.dp))
+        .glassSurface(spec = glass.displaySurface, shape = RoundedCornerShape(spec.cardCornerRadius))
         .pointerInput(Unit) {
           detectHorizontalDragGestures(
             onDragStart = { dragAccumulator = 0f },
@@ -1160,7 +1458,10 @@ private fun DisplayGlassCard(
             },
           )
         }
-        .padding(horizontal = 16.dp, vertical = 12.dp),
+        .padding(
+          horizontal = spec.horizontalPadding,
+          vertical = (spec.verticalPadding * 1.1f).coerceAtLeast(8.dp),
+        ),
     verticalArrangement = Arrangement.SpaceBetween,
   ) {
     Row(
@@ -1169,10 +1470,15 @@ private fun DisplayGlassCard(
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
+        val copyPress = rememberPressFeedback(pressedScale = 0.90f, label = "copy_btn_scale")
         IconButton(
           onClick = onCopyResult,
           enabled = engineState.error == null,
-          modifier = Modifier.minimumInteractiveComponentSize().testTag("copy_result_button"),
+          interactionSource = copyPress.interactionSource,
+          modifier =
+            Modifier.scale(copyPress.scale)
+              .minimumInteractiveComponentSize()
+              .testTag("copy_result_button"),
         ) {
           Icon(
             imageVector =
@@ -1185,9 +1491,18 @@ private fun DisplayGlassCard(
           )
         }
 
+        val voicePress = rememberPressFeedback(pressedScale = 0.90f, label = "voice_btn_scale")
         IconButton(
-          onClick = onToggleVoiceInput,
-          modifier = Modifier.minimumInteractiveComponentSize().testTag("voice_input_button"),
+          onClick = {
+            tactile.vibrateKey()
+            soundFeedback.playKey()
+            onToggleVoiceInput()
+          },
+          interactionSource = voicePress.interactionSource,
+          modifier =
+            Modifier.scale(voicePress.scale)
+              .minimumInteractiveComponentSize()
+              .testTag("voice_input_button"),
         ) {
           Icon(
             imageVector = if (isVoiceListening) Icons.Rounded.GraphicEq else Icons.Rounded.Mic,
@@ -1203,18 +1518,30 @@ private fun DisplayGlassCard(
         }
 
         if (isScientificMode) {
+          val anglePress = rememberPressFeedback(label = "angle_badge_scale")
           Surface(
             color = Color.Transparent,
             shape = CircleShape,
             modifier =
-              Modifier.glassSurface(spec = glass.operatorSurface, shape = CircleShape)
-                .clickable(onClick = onToggleAngleMode)
+              Modifier.scale(anglePress.scale)
+                .glassSurface(spec = glass.operatorSurface, shape = CircleShape)
+                .clickable(
+                  interactionSource = anglePress.interactionSource,
+                  indication = ripple(),
+                ) {
+                  tactile.vibrateKey()
+                  soundFeedback.playOperator()
+                  onToggleAngleMode()
+                }
                 .testTag("display_angle_badge"),
           ) {
             Text(
               text = angleMode.name,
               style = MaterialTheme.typography.labelMedium,
+              fontSize = spec.boundedSp(12f, minEffectiveSp = 10f, maxEffectiveSp = 14.5f),
               color = MaterialTheme.colorScheme.primary,
+              maxLines = 1,
+              softWrap = false,
               modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
             )
           }
@@ -1233,7 +1560,11 @@ private fun DisplayGlassCard(
             Text(
               text = copiedFeedbackText.orEmpty(),
               style = MaterialTheme.typography.labelMedium,
+              fontSize = spec.boundedSp(12f, minEffectiveSp = 10f, maxEffectiveSp = 14.5f),
               color = MaterialTheme.colorScheme.primary,
+              maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
               modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
             )
           }
@@ -1248,8 +1579,10 @@ private fun DisplayGlassCard(
         Text(
           text = engineState.expression.ifEmpty { " " },
           style = MaterialTheme.typography.bodyLarge,
+          fontSize = spec.boundedSp(16f, minEffectiveSp = 13f, maxEffectiveSp = 21f),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
+          softWrap = false,
           modifier =
             Modifier.weight(1f, fill = false)
               .horizontalScroll(expressionScrollState)
@@ -1268,8 +1601,11 @@ private fun DisplayGlassCard(
             Text(
               text = "= ${engineState.livePreview}",
               style = MaterialTheme.typography.labelMedium,
+              fontSize = spec.boundedSp(12f, minEffectiveSp = 10.5f, maxEffectiveSp = 15f),
               color = MaterialTheme.colorScheme.primary,
               maxLines = 1,
+              softWrap = false,
+              overflow = TextOverflow.Ellipsis,
               modifier =
                 Modifier.padding(horizontal = 8.dp, vertical = 3.dp).testTag("live_preview_text"),
             )
@@ -1278,10 +1614,17 @@ private fun DisplayGlassCard(
       }
     }
 
+    val displayPress = rememberPressFeedback(pressedScale = 0.98f, label = "display_result_scale")
     Box(
       modifier =
         Modifier.fillMaxWidth()
-          .clickable(enabled = engineState.error == null, onClick = onCopyResult)
+          .scale(displayPress.scale)
+          .clickable(
+            interactionSource = displayPress.interactionSource,
+            indication = ripple(),
+            enabled = engineState.error == null,
+            onClick = onCopyResult,
+          )
           .horizontalScroll(displayScrollState),
       contentAlignment = Alignment.CenterEnd,
     ) {
@@ -1320,6 +1663,7 @@ private fun ScientificKeypadSection(
   onCloseParen: () -> Unit,
 ) {
   val glass = LocalGlassPalette.current
+  val spec = LocalAdaptiveDisplaySpec.current
 
   AnimatedVisibility(
     visible = visible,
@@ -1329,14 +1673,17 @@ private fun ScientificKeypadSection(
     Column(
       modifier =
         Modifier.fillMaxWidth()
-          .glassSurface(spec = glass.panelSurface, shape = RoundedCornerShape(22.dp))
-          .padding(8.dp)
+          .glassSurface(
+            spec = glass.panelSurface,
+            shape = RoundedCornerShape(spec.cardCornerRadius),
+          )
+          .padding((spec.keypadGap).coerceAtLeast(6.dp))
           .testTag("scientific_keypad_panel"),
-      verticalArrangement = Arrangement.spacedBy(6.dp),
+      verticalArrangement = Arrangement.spacedBy(spec.keypadGap),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(spec.keypadGap),
       ) {
         SciOpChip(
           label = "INV",
@@ -1359,7 +1706,7 @@ private fun ScientificKeypadSection(
 
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(spec.keypadGap),
       ) {
         SciOpChip(
           label = if (isInverseMode) "sin⁻¹" else "sin",
@@ -1395,7 +1742,7 @@ private fun ScientificKeypadSection(
 
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(spec.keypadGap),
       ) {
         SciOpChip("xʸ", "sci_key_power", onClick = onPower, modifier = Modifier.weight(1f))
         SciOpChip("x²", "sci_key_square", onClick = onSquare, modifier = Modifier.weight(1f))
@@ -1431,22 +1778,26 @@ private fun SciOpChip(
   isActive: Boolean = false,
 ) {
   val glass = LocalGlassPalette.current
-  val haptics = LocalHapticFeedback.current
+  val spec = LocalAdaptiveDisplaySpec.current
   val soundFeedback = LocalSoundFeedback.current
   val tactile = LocalTactileFeedback.current
+  val press = rememberPressFeedback(label = "sci_chip_scale")
 
   Box(
     modifier =
       modifier
+        .scale(press.scale)
         .heightIn(min = 48.dp)
         .glassSurface(
           spec = if (isActive) glass.operatorActiveSurface else glass.operatorSurface,
-          shape = RoundedCornerShape(14.dp),
+          shape = RoundedCornerShape(spec.chipCornerRadius),
         )
-        .clickable {
+        .clickable(
+          interactionSource = press.interactionSource,
+          indication = ripple(),
+        ) {
           tactile.vibrateKey()
-          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-          soundFeedback()
+          soundFeedback.playOperator()
           onClick()
         }
         .testTag(testTag),
@@ -1456,9 +1807,16 @@ private fun SciOpChip(
       text = label,
       fontFamily = JetBrainsMonoFontFamily,
       fontWeight = FontWeight.SemiBold,
-      fontSize = if (label.length > 3) 12.sp else 14.sp,
+      fontSize =
+        spec.boundedSp(
+          baseSp = if (label.length > 3) 12f else 14f,
+          minEffectiveSp = 11f,
+          maxEffectiveSp = 17f,
+        ),
       color = if (isActive) glass.operatorActiveText else glass.operatorText,
       maxLines = 1,
+      softWrap = false,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }
@@ -1476,6 +1834,7 @@ private fun ProDrawerSection(
   onCopyBase: (String, String) -> Unit,
 ) {
   val glass = LocalGlassPalette.current
+  val spec = LocalAdaptiveDisplaySpec.current
 
   AnimatedVisibility(
     visible = visible,
@@ -1485,14 +1844,17 @@ private fun ProDrawerSection(
     Column(
       modifier =
         Modifier.fillMaxWidth()
-          .glassSurface(spec = glass.panelSurface, shape = RoundedCornerShape(22.dp))
-          .padding(10.dp)
+          .glassSurface(
+            spec = glass.panelSurface,
+            shape = RoundedCornerShape(spec.cardCornerRadius),
+          )
+          .padding((spec.keypadGap + 2.dp).coerceAtLeast(8.dp))
           .testTag("pro_drawer_panel"),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+      verticalArrangement = Arrangement.spacedBy(spec.keypadGap),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(spec.keypadGap),
       ) {
         BaseChip(
           label = "HEX",
@@ -1522,7 +1884,7 @@ private fun ProDrawerSection(
 
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(spec.keypadGap),
       ) {
         ProOpChip("(", "key_open_paren", onOpenParen, Modifier.weight(1f))
         ProOpChip(")", "key_close_paren", onCloseParen, Modifier.weight(1f))
@@ -1542,21 +1904,27 @@ private fun BaseChip(
   modifier: Modifier = Modifier,
 ) {
   val glass = LocalGlassPalette.current
-  val haptics = LocalHapticFeedback.current
+  val spec = LocalAdaptiveDisplaySpec.current
   val soundFeedback = LocalSoundFeedback.current
   val tactile = LocalTactileFeedback.current
+  val press = rememberPressFeedback(pressedScale = 0.95f, label = "base_chip_scale")
 
   Column(
     modifier =
       modifier
+        .scale(press.scale)
         .minimumInteractiveComponentSize()
-        .glassSurface(spec = glass.digitSurface, shape = RoundedCornerShape(14.dp))
+        .glassSurface(
+          spec = glass.digitSurface,
+          shape = RoundedCornerShape(spec.chipCornerRadius),
+        )
         .clickable(
+          interactionSource = press.interactionSource,
+          indication = ripple(),
           enabled = value != "—",
           onClick = {
             tactile.vibrateKey()
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            soundFeedback()
+            soundFeedback.playKey()
             onClick()
           },
         )
@@ -1567,15 +1935,18 @@ private fun BaseChip(
       text = label,
       style = MaterialTheme.typography.labelMedium,
       color = MaterialTheme.colorScheme.primary,
-      fontSize = 10.sp,
+      fontSize = spec.boundedSp(10f, minEffectiveSp = 9f, maxEffectiveSp = 13f),
+      maxLines = 1,
+      softWrap = false,
     )
     Text(
       text = value,
       fontFamily = JetBrainsMonoFontFamily,
-      fontSize = 12.sp,
+      fontSize = spec.boundedSp(12f, minEffectiveSp = 10.5f, maxEffectiveSp = 15f),
       fontWeight = FontWeight.Medium,
       color = MaterialTheme.colorScheme.onSurface,
       maxLines = 1,
+      softWrap = false,
       overflow = TextOverflow.Ellipsis,
     )
   }
@@ -1589,19 +1960,26 @@ private fun ProOpChip(
   modifier: Modifier = Modifier,
 ) {
   val glass = LocalGlassPalette.current
-  val haptics = LocalHapticFeedback.current
+  val spec = LocalAdaptiveDisplaySpec.current
   val soundFeedback = LocalSoundFeedback.current
   val tactile = LocalTactileFeedback.current
+  val press = rememberPressFeedback(label = "pro_chip_scale")
 
   Box(
     modifier =
       modifier
+        .scale(press.scale)
         .heightIn(min = 48.dp)
-        .glassSurface(spec = glass.utilitySurface, shape = RoundedCornerShape(14.dp))
-        .clickable {
+        .glassSurface(
+          spec = glass.utilitySurface,
+          shape = RoundedCornerShape(spec.chipCornerRadius),
+        )
+        .clickable(
+          interactionSource = press.interactionSource,
+          indication = ripple(),
+        ) {
           tactile.vibrateKey()
-          haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-          soundFeedback()
+          soundFeedback.playOperator()
           onClick()
         }
         .testTag(testTag),
@@ -1611,8 +1989,11 @@ private fun ProOpChip(
       text = label,
       fontFamily = JetBrainsMonoFontFamily,
       fontWeight = FontWeight.SemiBold,
-      fontSize = 15.sp,
+      fontSize = spec.boundedSp(15f, minEffectiveSp = 12f, maxEffectiveSp = 18f),
       color = glass.utilityText,
+      maxLines = 1,
+      softWrap = false,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }
@@ -1633,7 +2014,8 @@ private fun KeypadGrid(
   onClearAll: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val gap: Dp = 8.dp
+  val spec = LocalAdaptiveDisplaySpec.current
+  val gap = spec.keypadGap
   val isClearEntryActive =
     engineState.expression.isNotEmpty() && !engineState.justEvaluated && engineState.error == null
   val clearLabel = if (isClearEntryActive) "CE" else "AC"
@@ -1763,39 +2145,30 @@ private fun ClearKeyButton(
   modifier: Modifier = Modifier,
 ) {
   val glass = LocalGlassPalette.current
-  val haptics = LocalHapticFeedback.current
+  val spec = LocalAdaptiveDisplaySpec.current
   val soundFeedback = LocalSoundFeedback.current
   val tactile = LocalTactileFeedback.current
-  val interactionSource = remember { MutableInteractionSource() }
-  val isPressed by interactionSource.collectIsPressedAsState()
-  val scale by
-    animateFloatAsState(
-      targetValue = if (isPressed) 0.93f else 1f,
-      animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.65f),
-      label = "clear_key_scale",
-    )
+  val press = rememberPressFeedback(pressedScale = 0.93f, label = "clear_key_scale")
 
-  val shape = RoundedCornerShape(20.dp)
+  val shape = RoundedCornerShape(spec.keypadCornerRadius)
 
   Box(
     modifier =
       modifier
-        .scale(scale)
+        .scale(press.scale)
         .minimumInteractiveComponentSize()
         .glassSurface(spec = glass.utilitySurface, shape = shape)
         .combinedClickable(
-          interactionSource = interactionSource,
-          indication = androidx.compose.material3.ripple(),
+          interactionSource = press.interactionSource,
+          indication = ripple(),
           onClick = {
             tactile.vibrateBackspace()
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            soundFeedback()
+            soundFeedback.playBackspace()
             onClick()
           },
           onLongClick = {
             tactile.vibrateLongPress()
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            soundFeedback()
+            soundFeedback.playBackspace()
             onLongClick()
           },
         )
@@ -1806,9 +2179,11 @@ private fun ClearKeyButton(
       text = label,
       fontFamily = SpaceGroteskFontFamily,
       fontWeight = FontWeight.SemiBold,
-      fontSize = 19.sp,
+      fontSize = spec.keypadLabelSize(label.length + 1),
       color = glass.utilityText,
       maxLines = 1,
+      softWrap = false,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }
@@ -1823,18 +2198,10 @@ private fun CalcKeyButton(
   isSelected: Boolean = false,
 ) {
   val glass = LocalGlassPalette.current
-  val haptics = LocalHapticFeedback.current
+  val spec = LocalAdaptiveDisplaySpec.current
   val soundFeedback = LocalSoundFeedback.current
   val tactile = LocalTactileFeedback.current
-  val interactionSource = remember { MutableInteractionSource() }
-  val isPressed by interactionSource.collectIsPressedAsState()
-
-  val scale by
-    animateFloatAsState(
-      targetValue = if (isPressed) 0.93f else 1f,
-      animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.65f),
-      label = "key_scale",
-    )
+  val press = rememberPressFeedback(pressedScale = 0.93f, label = "key_scale")
 
   val surfaceSpec =
     when {
@@ -1854,25 +2221,33 @@ private fun CalcKeyButton(
       else -> MaterialTheme.colorScheme.onSurface
     }
 
-  val shape = RoundedCornerShape(20.dp)
+  val shape = RoundedCornerShape(spec.keypadCornerRadius)
 
   Box(
     modifier =
       modifier
-        .scale(scale)
+        .scale(press.scale)
         .minimumInteractiveComponentSize()
         .glassSurface(spec = surfaceSpec, shape = shape)
         .clickable(
-          interactionSource = interactionSource,
-          indication = androidx.compose.material3.ripple(),
+          interactionSource = press.interactionSource,
+          indication = ripple(),
           onClick = {
-            if (kind == KeyKind.EQUALS) {
-              tactile.vibrateEquals()
-            } else {
-              tactile.vibrateKey()
+            when (kind) {
+              KeyKind.EQUALS -> {
+                tactile.vibrateEquals()
+                soundFeedback.playEquals()
+              }
+              KeyKind.OPERATOR -> {
+                tactile.vibrateKey()
+                soundFeedback.playOperator()
+              }
+              KeyKind.DIGIT,
+              KeyKind.UTILITY -> {
+                tactile.vibrateKey()
+                soundFeedback.playKey()
+              }
             }
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            soundFeedback()
             onClick()
           },
         )
@@ -1883,9 +2258,11 @@ private fun CalcKeyButton(
       text = label,
       fontFamily = SpaceGroteskFontFamily,
       fontWeight = if (kind == KeyKind.DIGIT) FontWeight.Medium else FontWeight.SemiBold,
-      fontSize = if (label.length > 2) 18.sp else 24.sp,
+      fontSize = spec.keypadLabelSize(label.length),
       color = textColor,
       maxLines = 1,
+      softWrap = false,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }
@@ -1900,34 +2277,25 @@ private fun CalcKeyIconButton(
   modifier: Modifier = Modifier,
 ) {
   val glass = LocalGlassPalette.current
-  val haptics = LocalHapticFeedback.current
+  val spec = LocalAdaptiveDisplaySpec.current
   val soundFeedback = LocalSoundFeedback.current
   val tactile = LocalTactileFeedback.current
-  val interactionSource = remember { MutableInteractionSource() }
-  val isPressed by interactionSource.collectIsPressedAsState()
+  val press = rememberPressFeedback(pressedScale = 0.93f, label = "icon_key_scale")
 
-  val scale by
-    animateFloatAsState(
-      targetValue = if (isPressed) 0.93f else 1f,
-      animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.65f),
-      label = "icon_key_scale",
-    )
-
-  val shape = RoundedCornerShape(20.dp)
+  val shape = RoundedCornerShape(spec.keypadCornerRadius)
 
   Box(
     modifier =
       modifier
-        .scale(scale)
+        .scale(press.scale)
         .minimumInteractiveComponentSize()
         .glassSurface(spec = glass.utilitySurface, shape = shape)
         .clickable(
-          interactionSource = interactionSource,
-          indication = androidx.compose.material3.ripple(),
+          interactionSource = press.interactionSource,
+          indication = ripple(),
           onClick = {
             tactile.vibrateBackspace()
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            soundFeedback()
+            soundFeedback.playBackspace()
             onClick()
           },
         )
@@ -1938,7 +2306,7 @@ private fun CalcKeyIconButton(
       imageVector = icon,
       contentDescription = contentDescription,
       tint = if (kind == KeyKind.UTILITY) glass.utilityText else MaterialTheme.colorScheme.onSurface,
-      modifier = Modifier.size(22.dp),
+      modifier = Modifier.size(if (spec.heightClass == AdaptiveHeightClass.COMPACT) 20.dp else 22.dp),
     )
   }
 }

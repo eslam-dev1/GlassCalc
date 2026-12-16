@@ -28,9 +28,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -39,8 +41,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.calculator.CalculationRecord
+import com.example.util.CalculatorHapticManager
+import com.example.util.CalculatorSoundManager
 import com.example.ui.theme.LocalGlassPalette
 import com.example.ui.theme.glassSurface
+import com.example.ui.theme.rememberPressFeedback
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -48,6 +53,8 @@ import java.util.Locale
 @Composable
 fun HistoryPanel(
   history: List<CalculationRecord>,
+  isHapticsEnabled: Boolean = true,
+  isSoundEnabled: Boolean = true,
   onSelectRecord: (CalculationRecord) -> Unit,
   onDeleteRecord: (String) -> Unit,
   onClearHistory: () -> Unit,
@@ -56,12 +63,13 @@ fun HistoryPanel(
   modifier: Modifier = Modifier,
 ) {
   val glass = LocalGlassPalette.current
+  val spec = LocalAdaptiveDisplaySpec.current
 
   Column(
     modifier =
       modifier
-        .glassSurface(spec = glass.panelSurface, shape = RoundedCornerShape(28.dp))
-        .padding(20.dp)
+        .glassSurface(spec = glass.panelSurface, shape = RoundedCornerShape(spec.cardCornerRadius))
+        .padding(spec.horizontalPadding)
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
@@ -85,9 +93,18 @@ fun HistoryPanel(
 
       Row(verticalAlignment = Alignment.CenterVertically) {
         if (history.isNotEmpty()) {
+          val exportPress = rememberPressFeedback(pressedScale = 0.90f, label = "export_history_scale")
           IconButton(
-            onClick = onExportJson,
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("export_history_button"),
+            onClick = {
+              CalculatorHapticManager.vibrateKey(isHapticsEnabled)
+              CalculatorSoundManager.playClick(isSoundEnabled)
+              onExportJson()
+            },
+            interactionSource = exportPress.interactionSource,
+            modifier =
+              Modifier.scale(exportPress.scale)
+                .minimumInteractiveComponentSize()
+                .testTag("export_history_button"),
           ) {
             Icon(
               imageVector = Icons.Rounded.Download,
@@ -96,9 +113,18 @@ fun HistoryPanel(
               modifier = Modifier.size(20.dp),
             )
           }
+          val clearPress = rememberPressFeedback(pressedScale = 0.94f, label = "clear_history_scale")
           TextButton(
-            onClick = onClearHistory,
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("clear_history_button"),
+            onClick = {
+              CalculatorHapticManager.vibrateBackspace(isHapticsEnabled)
+              CalculatorSoundManager.playBackspace(isSoundEnabled)
+              onClearHistory()
+            },
+            interactionSource = clearPress.interactionSource,
+            modifier =
+              Modifier.scale(clearPress.scale)
+                .minimumInteractiveComponentSize()
+                .testTag("clear_history_button"),
           ) {
             Icon(
               imageVector = Icons.Rounded.DeleteOutline,
@@ -110,10 +136,20 @@ fun HistoryPanel(
           }
         }
         if (onClose != null) {
+          val closePress = rememberPressFeedback(pressedScale = 0.90f, label = "close_history_scale")
           IconButton(
-            onClick = onClose,
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("close_history_button"),
+            onClick = {
+              CalculatorHapticManager.vibrateKey(isHapticsEnabled)
+              CalculatorSoundManager.playClick(isSoundEnabled)
+              onClose()
+            },
+            interactionSource = closePress.interactionSource,
+            modifier =
+              Modifier.scale(closePress.scale)
+                .minimumInteractiveComponentSize()
+                .testTag("close_history_button"),
           ) {
+
             Icon(
               imageVector = Icons.Rounded.Close,
               contentDescription = stringResource(R.string.cd_close_history),
@@ -182,6 +218,8 @@ fun HistoryPanel(
         items(items = history, key = { it.id }) { item ->
           HistoryEntryCard(
             record = item,
+            isHapticsEnabled = isHapticsEnabled,
+            isSoundEnabled = isSoundEnabled,
             onClick = { onSelectRecord(item) },
             onDelete = { onDeleteRecord(item.id) },
           )
@@ -194,25 +232,48 @@ fun HistoryPanel(
 @Composable
 private fun HistoryEntryCard(
   record: CalculationRecord,
+  isHapticsEnabled: Boolean,
+  isSoundEnabled: Boolean,
   onClick: () -> Unit,
   onDelete: () -> Unit,
 ) {
   val glass = LocalGlassPalette.current
+  val spec = LocalAdaptiveDisplaySpec.current
+  val cardPress = rememberPressFeedback(pressedScale = 0.97f, label = "history_card_scale")
+  val deletePress = rememberPressFeedback(pressedScale = 0.88f, label = "history_delete_scale")
 
   Row(
     modifier =
       Modifier.fillMaxWidth()
+        .scale(cardPress.scale)
         .minimumInteractiveComponentSize()
-        .glassSurface(spec = glass.digitSurface, shape = RoundedCornerShape(18.dp))
-        .clickable(onClick = onClick)
+        .glassSurface(spec = glass.digitSurface, shape = RoundedCornerShape(spec.chipCornerRadius + 4.dp))
+        .clickable(
+          interactionSource = cardPress.interactionSource,
+          indication = ripple(),
+          onClick = {
+            CalculatorHapticManager.vibrateKey(isHapticsEnabled)
+            CalculatorSoundManager.playClick(isSoundEnabled)
+            onClick()
+          },
+        )
         .padding(start = 8.dp, end = 14.dp, top = 10.dp, bottom = 10.dp)
         .testTag("history_item_${record.id}"),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     IconButton(
-      onClick = onDelete,
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("delete_history_${record.id}"),
+      onClick = {
+        CalculatorHapticManager.vibrateBackspace(isHapticsEnabled)
+        CalculatorSoundManager.playBackspace(isSoundEnabled)
+        onDelete()
+      },
+      interactionSource = deletePress.interactionSource,
+      modifier =
+        Modifier.scale(deletePress.scale)
+          .minimumInteractiveComponentSize()
+          .testTag("delete_history_${record.id}"),
     ) {
+
       Icon(
         imageVector = Icons.Rounded.DeleteOutline,
         contentDescription = stringResource(R.string.cd_delete_item),
@@ -248,8 +309,10 @@ private fun HistoryEntryCard(
       Text(
         text = "= ${record.result}",
         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+        fontSize = spec.boundedSp(24f, minEffectiveSp = 18f, maxEffectiveSp = 30f),
         color = MaterialTheme.colorScheme.onSurface,
         maxLines = 1,
+        softWrap = false,
         overflow = TextOverflow.Ellipsis,
       )
     }

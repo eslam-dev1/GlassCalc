@@ -1,6 +1,7 @@
 package com.example.calculator
 
 import java.math.BigDecimal
+import java.math.BigInteger
 import java.math.MathContext
 import java.math.RoundingMode
 import kotlin.math.abs
@@ -1287,8 +1288,21 @@ class CalculatorEngine {
     return try {
       val stripped = value.stripTrailingZeros()
       val isFractional = stripped.scale() > 0
-      val intPart = stripped.toBigInteger().toLong()
-      val absLong = if (intPart == Long.MIN_VALUE) return null else abs(intPart)
+      if (stripped.compareTo(BigDecimal.ZERO) == 0) {
+        return BaseConversions(
+          dec = "0",
+          hex = "0",
+          bin = "0",
+          oct = "0",
+          isFractional = isFractional,
+        )
+      }
+      val integerDigits = stripped.precision() - stripped.scale()
+      if (integerDigits > 19) return null
+      val bigInt = if (integerDigits <= 0) BigInteger.ZERO else stripped.toBigInteger()
+      if (bigInt <= MIN_CONVERSION_BIGINT || bigInt > MAX_CONVERSION_BIGINT) return null
+      val intPart = bigInt.longValueExact()
+      val absLong = abs(intPart)
       val sign = if (intPart < 0) "-" else ""
       val binRaw = absLong.toString(2)
       val binGrouped = binRaw.reversed().chunked(4).joinToString(" ").reversed()
@@ -1318,6 +1332,8 @@ class CalculatorEngine {
   companion object {
     private const val MAX_DIGITS = 15
     private val HUNDRED = BigDecimal("100")
+    private val MIN_CONVERSION_BIGINT = BigInteger.valueOf(Long.MIN_VALUE)
+    private val MAX_CONVERSION_BIGINT = BigInteger.valueOf(Long.MAX_VALUE)
     private val NEGATIVE_WRAPPED_REGEX = Regex("""\(-(\d+\.?\d*)\)$""")
   }
 }

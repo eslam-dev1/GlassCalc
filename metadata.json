@@ -1,6 +1,6 @@
 {
   "name": "GlassCalc",
-  "description": "A sleek glassmorphic Material 3 native Android calculator with persistent history, dark and light themes, and full arithmetic.",
+  "description": "A local-first glassmorphic Material 3 native Android calculator with Basic, Scientific, Graphing, Unit Converter, Voice Input, History, and Calc+ programmer modes.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

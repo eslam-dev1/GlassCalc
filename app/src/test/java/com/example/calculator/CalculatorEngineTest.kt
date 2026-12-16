@@ -236,4 +236,21 @@ class CalculatorEngineTest {
     assertEquals(CalculatorError.INVALID_OPERATION, invalidStep.state.error)
     assertNull(invalidStep.completedRecord)
   }
+
+  @Test
+  fun computeConversions_handlesHugeAndEdgeNumbersSafely() {
+    assertNull(engine.computeConversions(java.math.BigDecimal("1e25")))
+    assertNull(engine.computeConversions(java.math.BigDecimal("1e100000")))
+    assertNull(engine.computeConversions(java.math.BigDecimal.valueOf(Long.MIN_VALUE)))
+
+    val tiny = engine.computeConversions(java.math.BigDecimal("1e-100000"))
+    assertNotNull(tiny)
+    assertEquals("0", tiny?.dec)
+    assertEquals(true, tiny?.isFractional)
+
+    val maxLong = engine.computeConversions(java.math.BigDecimal.valueOf(Long.MAX_VALUE))
+    assertNotNull(maxLong)
+    assertEquals(Long.MAX_VALUE.toString(), maxLong?.dec)
+    assertEquals("7FFFFFFFFFFFFFFF", maxLong?.hex)
+  }
 }

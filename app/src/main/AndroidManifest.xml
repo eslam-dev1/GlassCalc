@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Google Play Data Safety & Offline Compliance Summary:
+  - Free-tier only: no billing, subscriptions, ads, or third-party analytics SDKs.
+  - Local-only storage: calculations, history, and settings stay on-device in Jetpack DataStore.
+  - Permissions minimized: RECORD_AUDIO (on-demand voice math), POST_NOTIFICATIONS (opt-in local alerts, no SCHEDULE_EXACT_ALARM),
+    VIBRATE (haptics), and INTERNET (optional HTTPS live currency rates with offline fallback).
+-->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <queries>

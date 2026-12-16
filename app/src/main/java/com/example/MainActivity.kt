@@ -22,12 +22,14 @@ import com.example.ui.CalculatorViewModel
 import com.example.ui.rememberVoiceInputController
 import com.example.ui.theme.GlassCalcTheme
 import com.example.util.CalculatorHapticManager
+import com.example.util.GlassCalcNotificationManager
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     CalculatorHapticManager.init(applicationContext)
+    GlassCalcNotificationManager.ensureChannel(applicationContext)
     enableEdgeToEdge()
     setContent {
       val viewModel: CalculatorViewModel = viewModel()
@@ -59,6 +61,9 @@ class MainActivity : ComponentActivity() {
               } catch (_: Exception) {
                 false
               }
+            if (wroteOk && uiState.isNotificationsEnabled) {
+              GlassCalcNotificationManager.showExportNotification(applicationContext)
+            }
             scope.launch {
               snackbarHostState.showSnackbar(if (wroteOk) exportedMsg else exportFailedMsg)
             }
@@ -76,7 +81,10 @@ class MainActivity : ComponentActivity() {
         )
       }
 
-      GlassCalcTheme(darkTheme = isDark) {
+      GlassCalcTheme(
+        darkTheme = isDark,
+        highIntensityGlass = uiState.isHighIntensityGlass,
+      ) {
         CalculatorScreen(
           state = uiState,
           isDarkTheme = isDark,
@@ -123,7 +131,6 @@ class MainActivity : ComponentActivity() {
           onExportHistoryJson = {
             exportJsonLauncher.launch("glasscalc-history.json")
           },
-          buildShareableEquation = viewModel::buildShareableEquation,
           onSelectConverterCategory = viewModel::onSelectConverterCategory,
           onSelectConverterFromUnit = viewModel::onSelectConverterFromUnit,
           onSelectConverterToUnit = viewModel::onSelectConverterToUnit,
@@ -131,6 +138,12 @@ class MainActivity : ComponentActivity() {
           onSwapConverterUnits = viewModel::onSwapConverterUnits,
           onToggleSound = viewModel::onToggleSound,
           onToggleHaptics = viewModel::onToggleHaptics,
+          onSelectHapticIntensity = viewModel::setHapticIntensity,
+          onSetNotificationsEnabled = viewModel::setNotificationsEnabled,
+          onOpenSettings = { viewModel.setSettingsOpen(true) },
+          onCloseSettings = { viewModel.setSettingsOpen(false) },
+          onSelectTheme = viewModel::setThemeMode,
+          onToggleHighIntensityGlass = viewModel::onToggleHighIntensityGlass,
         )
       }
     }
