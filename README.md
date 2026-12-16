@@ -1,5 +1,5 @@
 # GlassCalc (Native Android)
-
+[![Android CI](https://github.com/eslam-dev1/GlassCalc/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/eslam-dev1/GlassCalc/actions/workflows/android.yml)
 [![Platform](https://img.shields.io/badge/Platform-Android%20(Kotlin%20%2B%20Compose)-3DDC84?logo=android&logoColor=white)](https://developer.android.com/jetpack/compose)
 [![Material 3](https://img.shields.io/badge/Design-Material%203%20%2F%20Glass-0284C7)](#feature-highlights)
 [![Android CI](https://github.com/actions/workflows/android.yml/badge.svg)](/.github/workflows/android.yml)
